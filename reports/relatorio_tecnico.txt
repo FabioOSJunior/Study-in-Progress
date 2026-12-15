@@ -1,0 +1,19 @@
+
+========================================
+       STUDYFLOW GUARDIAN
+          RELATÓRIO TÉCNICO
+========================================
+
+RESULTADOS DOS TESTES
+
+Total de testes: 5
+Aprovados: 4
+Falhas: 1
+Erros: 0
+Ignorados: 0
+
+Tempo de execução: 0.309 segundos
+
+STATUS GERAL: REPROVADO
+
+========================================
