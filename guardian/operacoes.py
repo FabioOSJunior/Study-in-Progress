@@ -1,13 +1,16 @@
+
 from database.conexao import conectar
 
 
-def verificar_materia_cadastrada(nome, prioridade):
+# ==========================================
+# VERIFICAÇÕES DE MATÉRIAS
+# ==========================================
 
+def verificar_materia_cadastrada(nome, prioridade):
     conexao = conectar()
 
     try:
         cursor = conexao.cursor()
-
         cursor.execute("""
             SELECT id, nome, prioridade
             FROM materias
@@ -17,7 +20,6 @@ def verificar_materia_cadastrada(nome, prioridade):
         materia = cursor.fetchone()
 
         if materia:
-
             return {
                 "operacao": "Cadastro de matéria",
                 "status": "confirmado",
@@ -30,11 +32,10 @@ def verificar_materia_cadastrada(nome, prioridade):
         return {
             "operacao": "Cadastro de matéria",
             "status": "nao_confirmado",
-            "mensagem": "Não foi possível confirmar o cadastro no banco."
+            "mensagem": "Não foi possível confirmar o cadastro."
         }
 
     except Exception as erro:
-
         return {
             "operacao": "Cadastro de matéria",
             "status": "erro",
@@ -44,18 +45,17 @@ def verificar_materia_cadastrada(nome, prioridade):
     finally:
         conexao.close()
 
-def verificar_materia_atualizada(id, nome, prioridade):
 
+def verificar_materia_atualizada(materia_id, nome, prioridade):
     conexao = conectar()
 
     try:
         cursor = conexao.cursor()
-
         cursor.execute("""
             SELECT id, nome, prioridade
             FROM materias
             WHERE id = ?;
-        """, (id,))
+        """, (materia_id,))
 
         materia = cursor.fetchone()
 
@@ -63,7 +63,7 @@ def verificar_materia_atualizada(id, nome, prioridade):
             return {
                 "operacao": "Atualização de matéria",
                 "status": "nao_confirmado",
-                "mensagem": "Matéria não encontrada no banco de dados."
+                "mensagem": "Matéria não encontrada."
             }
 
         if materia[1] == nome and materia[2] == prioridade:
@@ -73,17 +73,16 @@ def verificar_materia_atualizada(id, nome, prioridade):
                 "registro_id": materia[0],
                 "nome": materia[1],
                 "prioridade": materia[2],
-                "mensagem": "Atualização confirmada no banco de dados."
+                "mensagem": "Atualização confirmada no banco."
             }
 
         return {
             "operacao": "Atualização de matéria",
             "status": "nao_confirmado",
-            "mensagem": "Os dados encontrados são diferentes dos dados esperados."
+            "mensagem": "Os dados encontrados são diferentes dos esperados."
         }
 
     except Exception as erro:
-
         return {
             "operacao": "Atualização de matéria",
             "status": "erro",
@@ -93,13 +92,12 @@ def verificar_materia_atualizada(id, nome, prioridade):
     finally:
         conexao.close()
 
-def verificar_materia_excluida(materia_id):
 
+def verificar_materia_excluida(materia_id):
     conexao = conectar()
 
     try:
         cursor = conexao.cursor()
-
         cursor.execute("""
             SELECT id
             FROM materias
@@ -109,25 +107,163 @@ def verificar_materia_excluida(materia_id):
         materia = cursor.fetchone()
 
         if materia is None:
-
             return {
                 "operacao": "Exclusão de matéria",
                 "status": "confirmado",
                 "registro_id": materia_id,
-                "mensagem": "Exclusão confirmada no banco de dados."
+                "mensagem": "Exclusão confirmada no banco."
             }
 
         return {
             "operacao": "Exclusão de matéria",
             "status": "nao_confirmado",
             "registro_id": materia_id,
-            "mensagem": "A matéria ainda existe no banco de dados."
+            "mensagem": "A matéria ainda existe no banco."
         }
 
     except Exception as erro:
-
         return {
             "operacao": "Exclusão de matéria",
+            "status": "erro",
+            "mensagem": str(erro)
+        }
+
+    finally:
+        conexao.close()
+
+
+# ==========================================
+# VERIFICAÇÕES DE TAREFAS
+# ==========================================
+
+def verificar_tarefa_cadastrada(
+    materia_id, titulo, descricao, prazo
+):
+    conexao = conectar()
+
+    try:
+        cursor = conexao.cursor()
+        cursor.execute("""
+            SELECT id, materia_id, titulo, descricao, prazo, status
+            FROM tarefas
+            WHERE materia_id = ?
+              AND titulo = ?
+              AND descricao = ?
+              AND prazo = ?
+            ORDER BY id DESC
+            LIMIT 1;
+        """, (materia_id, titulo, descricao, prazo))
+
+        tarefa = cursor.fetchone()
+
+        if tarefa:
+            return {
+                "operacao": "Cadastro de tarefa",
+                "status": "confirmado",
+                "registro_id": tarefa[0],
+                "titulo": tarefa[2],
+                "mensagem": "Tarefa encontrada no banco de dados."
+            }
+
+        return {
+            "operacao": "Cadastro de tarefa",
+            "status": "nao_confirmado",
+            "mensagem": "Não foi possível confirmar o cadastro."
+        }
+
+    except Exception as erro:
+        return {
+            "operacao": "Cadastro de tarefa",
+            "status": "erro",
+            "mensagem": str(erro)
+        }
+
+    finally:
+        conexao.close()
+
+
+def verificar_tarefa_atualizada(
+    tarefa_id, titulo, descricao, prazo, status
+):
+    conexao = conectar()
+
+    try:
+        cursor = conexao.cursor()
+        cursor.execute("""
+            SELECT id, titulo, descricao, prazo, status
+            FROM tarefas
+            WHERE id = ?;
+        """, (tarefa_id,))
+
+        tarefa = cursor.fetchone()
+
+        if tarefa is None:
+            return {
+                "operacao": "Atualização de tarefa",
+                "status": "nao_confirmado",
+                "mensagem": "Tarefa não encontrada no banco."
+            }
+
+        dados_esperados = (titulo, descricao, prazo, status)
+        dados_encontrados = tuple(tarefa[1:])
+
+        if dados_encontrados == dados_esperados:
+            return {
+                "operacao": "Atualização de tarefa",
+                "status": "confirmado",
+                "registro_id": tarefa[0],
+                "titulo": tarefa[1],
+                "mensagem": "Atualização confirmada no banco."
+            }
+
+        return {
+            "operacao": "Atualização de tarefa",
+            "status": "nao_confirmado",
+            "mensagem": "Os dados encontrados são diferentes dos esperados."
+        }
+
+    except Exception as erro:
+        return {
+            "operacao": "Atualização de tarefa",
+            "status": "erro",
+            "mensagem": str(erro)
+        }
+
+    finally:
+        conexao.close()
+
+
+def verificar_tarefa_excluida(tarefa_id):
+    conexao = conectar()
+
+    try:
+        cursor = conexao.cursor()
+        cursor.execute("""
+            SELECT id
+            FROM tarefas
+            WHERE id = ?;
+        """, (tarefa_id,))
+
+        tarefa = cursor.fetchone()
+
+        if tarefa is None:
+            return {
+                "operacao": "Exclusão de tarefa",
+                "status": "confirmado",
+                "registro_id": tarefa_id,
+                "mensagem": "Exclusão confirmada no banco."
+            }
+
+        return {
+            "operacao": "Exclusão de tarefa",
+            "status": "nao_confirmado",
+            "registro_id": tarefa_id,
+            "mensagem": "A tarefa ainda existe no banco."
+        }
+
+    except Exception as erro:
+        return {
+            "operacao": "Exclusão de tarefa",
             "status": "erro",
             "mensagem": str(erro)
         }
