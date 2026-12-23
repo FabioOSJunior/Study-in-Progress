@@ -38,13 +38,14 @@ def analisar_falhas(caminho_xml="reports/resultados.xml"):
 
     raiz = arvore.getroot()
 
-    # Localiza os testes executados
-    conjunto = raiz.find("testsuite")
+    # O JUnit XML pode ter um conjunto na raiz ou vários dentro de
+    # <testsuites>.
+    conjuntos = [raiz] if raiz.tag == "testsuite" else raiz.findall(".//testsuite")
 
     diagnosticos = []
 
     # Percorre cada teste individualmente
-    for teste in conjunto.findall("testcase"):
+    for teste in (caso for conjunto in conjuntos for caso in conjunto.findall("testcase")):
 
         falha = teste.find("failure")
         erro = teste.find("error")

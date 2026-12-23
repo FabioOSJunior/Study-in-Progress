@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from pathlib import Path
 
 from guardian.relatorios import executar_guardian
 from guardian.diagnostico import (
@@ -15,6 +16,11 @@ def main():
     print("     STUDYFLOW GUARDIAN")
     print("================================\n")
 
+    pasta_relatorios = Path("reports")
+    pasta_relatorios.mkdir(parents=True, exist_ok=True)
+    caminho_resultados = pasta_relatorios / "resultados.xml"
+    caminho_resultados.unlink(missing_ok=True)
+
     print("Executando testes automatizados...\n")
 
     resultado = subprocess.run([
@@ -26,6 +32,10 @@ def main():
     ])
 
     print("\nInterpretando resultados...\n")
+
+    if not caminho_resultados.exists():
+        print("\nO pytest não gerou resultados.xml; não há relatório JUnit para analisar.")
+        sys.exit(resultado.returncode or 1)
 
     executar_guardian()
 

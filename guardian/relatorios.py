@@ -8,15 +8,17 @@ def ler_resultados(caminho_xml="reports/resultados.xml"):
 
     raiz = arvore.getroot()
 
-    # Localiza os resultados dos testes
-    conjunto = raiz.find("testsuite")
+    # Pytest pode gravar um <testsuite> ou um <testsuites> com vários
+    # conjuntos, dependendo da versão e dos plugins instalados.
+    conjuntos = [raiz] if raiz.tag == "testsuite" else raiz.findall("testsuite")
+    if not conjuntos and raiz.tag == "testsuites":
+        conjuntos = raiz.findall(".//testsuite")
 
-    # Captura os resultados gerais
-    total = int(conjunto.attrib.get("tests", 0))
-    falhas = int(conjunto.attrib.get("failures", 0))
-    erros = int(conjunto.attrib.get("errors", 0))
-    ignorados = int(conjunto.attrib.get("skipped", 0))
-    tempo = float(conjunto.attrib.get("time", 0))
+    total = sum(int(item.attrib.get("tests", 0)) for item in conjuntos)
+    falhas = sum(int(item.attrib.get("failures", 0)) for item in conjuntos)
+    erros = sum(int(item.attrib.get("errors", 0)) for item in conjuntos)
+    ignorados = sum(int(item.attrib.get("skipped", 0)) for item in conjuntos)
+    tempo = sum(float(item.attrib.get("time", 0)) for item in conjuntos)
 
     # Calcula os testes aprovados
     aprovados = total - falhas - erros - ignorados
@@ -27,7 +29,8 @@ def ler_resultados(caminho_xml="reports/resultados.xml"):
         "falhas": falhas,
         "erros": erros,
         "ignorados": ignorados,
-        "tempo": tempo
+        "tempo": tempo,
+        "sucesso": falhas == 0 and erros == 0
     }
 
 def gerar_relatorio_tecnico(resultados):
@@ -48,7 +51,7 @@ Ignorados: {resultados['ignorados']}
 
 Tempo de execução: {resultados['tempo']} segundos
 
-STATUS GERAL: {'APROVADO' if resultados['falhas'] == 0 and resultados['erros'] == 0 else 'REPROVADO'}
+STATUS GERAL: {'APROVADO' if resultados.get('sucesso', resultados['falhas'] == 0 and resultados['erros'] == 0) else 'REPROVADO'}
 
 ========================================
 """
@@ -59,7 +62,9 @@ STATUS GERAL: {'APROVADO' if resultados['falhas'] == 0 and resultados['erros'] =
 
 def gerar_relatorio_usuario(resultados):
 
-    sucesso = resultados['falhas'] == 0 and resultados['erros'] == 0
+    sucesso = resultados.get(
+        'sucesso', resultados['falhas'] == 0 and resultados['erros'] == 0
+    )
 
     status = "Sistema funcionando normalmente!" if sucesso else "Foram identificados problemas no sistema."
 
