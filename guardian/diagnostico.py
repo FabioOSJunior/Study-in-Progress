@@ -1,6 +1,8 @@
 import xml.etree.ElementTree as ET
 import re
 
+from guardian.relatorios import _gravar
+
 
 BASE_CONHECIMENTO = {
 
@@ -33,43 +35,21 @@ BASE_CONHECIMENTO = {
 
 def analisar_falhas(caminho_xml="reports/resultados.xml"):
 
-    # Abre o arquivo XML
-    arvore = ET.parse(caminho_xml)
-
-    raiz = arvore.getroot()
-
-    # O JUnit XML pode ter um conjunto na raiz ou vários dentro de
-    # <testsuites>.
-    conjuntos = [raiz] if raiz.tag == "testsuite" else raiz.findall(".//testsuite")
-
+    raiz = ET.parse(caminho_xml).getroot()
     diagnosticos = []
-
-    # Percorre cada teste individualmente
-    for teste in (caso for conjunto in conjuntos for caso in conjunto.findall("testcase")):
-
-        falha = teste.find("failure")
-        erro = teste.find("error")
-
-        if falha is not None:
-
+    for teste in raiz.iter("testcase"):
+        for evento in teste:
+            if evento.tag not in ("failure", "error"):
+                continue
+            detalhes = (evento.text or "").strip()
             diagnosticos.append({
-                "teste": teste.attrib.get("name"),
-                "arquivo": teste.attrib.get("classname"),
-                "tipo": "Falha",
-                "mensagem": falha.attrib.get("message"),
-                "detalhes": falha.text
+                "teste": teste.get("name") or "Teste sem nome",
+                "arquivo": teste.get("file") or teste.get("classname") or "Não informado",
+                "tipo": "Falha" if evento.tag == "failure" else "Erro",
+                "excecao": evento.get("type"),
+                "mensagem": evento.get("message") or (detalhes.splitlines() or ["Sem mensagem"])[-1],
+                "detalhes": detalhes or "Sem detalhes técnicos."
             })
-
-        elif erro is not None:
-
-            diagnosticos.append({
-                "teste": teste.attrib.get("name"),
-                "arquivo": teste.attrib.get("classname"),
-                "tipo": "Erro",
-                "mensagem": erro.attrib.get("message"),
-                "detalhes": erro.text
-            })
-
     return diagnosticos
 
 
@@ -81,15 +61,18 @@ def interpretar_diagnostico(diagnosticos):
 
         detalhes = diagnostico.get("detalhes") or ""
 
-        excecao = re.search(r"\b\w+(?:Error|Exception)\b", detalhes)
-
-        if excecao:
-
-            tipo_erro = excecao.group()
-
+        mensagem = diagnostico.get("mensagem") or ""
+        tipo_erro = diagnostico.get("excecao")
+        if tipo_erro:
+            tipo_erro = tipo_erro.rsplit(".", 1)[-1]
         else:
-
-            tipo_erro = "Erro desconhecido"
+            nomes = re.findall(r"\b\w+(?:Error|Exception)\b", mensagem + "\n" + detalhes)
+            if nomes:
+                tipo_erro = nomes[-1]
+            elif mensagem.lstrip().startswith("assert "):
+                tipo_erro = "AssertionError"
+            else:
+                tipo_erro = "Erro desconhecido"
 
         conhecimento = BASE_CONHECIMENTO.get(tipo_erro)
 
@@ -105,6 +88,7 @@ def interpretar_diagnostico(diagnosticos):
 
         resultados.append({
 
+            "tipo": diagnostico.get("tipo", "Erro"),
             "teste": diagnostico.get("teste"),
             "arquivo": diagnostico.get("arquivo"),
             "tipo_erro": tipo_erro,
@@ -118,7 +102,7 @@ def interpretar_diagnostico(diagnosticos):
     return resultados
 
 
-def gerar_relatorio_diagnostico(resultados):
+def gerar_relatorio_diagnostico(resultados, aviso=None):
 
     conteudo = """
 ========================================
@@ -129,11 +113,7 @@ def gerar_relatorio_diagnostico(resultados):
 
     if not resultados:
 
-        conteudo += """
-NENHUM PROBLEMA IDENTIFICADO!
-
-Todos os testes analisados estão sem falhas.
-"""
+        conteudo += (aviso or "Nenhuma falha registrada no XML.") + "\n"
 
     else:
 
@@ -141,6 +121,7 @@ Todos os testes analisados estão sem falhas.
 
             conteudo += f"""
 
+OCORRÊNCIA: {resultado.get('tipo', 'Erro')}
 TESTE: {resultado['teste']}
 
 ARQUIVO: {resultado['arquivo']}
@@ -162,6 +143,4 @@ DETALHES TÉCNICOS:
 ----------------------------------------
 """
 
-    with open("reports/diagnostico.txt", "w", encoding="utf-8") as arquivo:
-
-        arquivo.write(conteudo)
+    _gravar("diagnostico.txt", conteudo)

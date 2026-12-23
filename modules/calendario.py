@@ -5,7 +5,10 @@ from html import escape
 import streamlit as st
 
 from database.materias import cadastrar_materia, listar_materias
-from guardian.operacoes import verificar_materia_cadastrada
+from guardian.operacoes import (
+    verificar_materia_cadastrada, verificar_planejamento_atualizado,
+    verificar_planejamento_cadastrado, verificar_planejamento_excluido,
+)
 
 from database.planejamento import (
     cadastrar_planejamento, listar_planejamentos, excluir_planejamento,
@@ -96,6 +99,12 @@ def exibir_calendario():
         st.caption(f"{total} atividades na semana · {horas(minutos)} planejados")
 
     return dia, por_dia.get(dia.isoformat(), [])
+
+
+def aviso_planejamento(mensagem, resultado):
+    if resultado["status"] == "confirmado":
+        return "success", mensagem
+    return "warning", "O Guardian não conseguiu confirmar a operação. Confira a agenda."
 
 
 def exibir_aviso_agenda():
@@ -247,18 +256,20 @@ def exibir_edicao(atividade, materias):
             st.rerun()
         elif salvar:
             try:
-                sucesso = atualizar_planejamento(
-                    ident, novo_titulo, nova_materia, nova_data.isoformat(),
+                dados = (
+                    novo_titulo, nova_materia, nova_data.isoformat(),
                     novo_horario.strftime("%H:%M"), int(nova_duracao),
                     nova_descricao.strip(),
                 )
-                if not sucesso:
+                if not atualizar_planejamento(ident, *dados):
                     raise ValueError("A atividade não foi encontrada.")
             except Exception as erro:
                 st.error(f"Não foi possível salvar: {erro}")
             else:
                 selecionar_dia(nova_data)
-                st.session_state["sip_agenda_notice"] = ("success", "Atividade atualizada.")
+                st.session_state["sip_agenda_notice"] = aviso_planejamento(
+                    "Atividade atualizada.", verificar_planejamento_atualizado(ident, *dados)
+                )
                 st.rerun()
 
 
@@ -309,18 +320,21 @@ def exibir_adicao(dia, materias):
                 st.warning("Informe o nome da atividade.")
             else:
                 try:
-                    cadastrar_planejamento(
+                    dados = dict(
                         titulo=titulo.strip(), materia_id=materia,
                         data=data_atividade.isoformat(),
                         hora_inicio=horario.strftime("%H:%M"),
                         duracao=duracao, descricao=descricao.strip(),
                     )
+                    ident = cadastrar_planejamento(**dados)
                 except Exception as erro:
                     st.error(f"Não foi possível salvar: {erro}")
                 else:
                     selecionar_dia(data_atividade)
                     st.session_state["sip_form_revision"] = revisao + 1
-                    st.session_state["sip_agenda_notice"] = ("success", "Atividade adicionada.")
+                    st.session_state["sip_agenda_notice"] = aviso_planejamento(
+                        "Atividade adicionada.", verificar_planejamento_cadastrado(ident, **dados)
+                    )
                     st.rerun()
 
 
@@ -392,7 +406,9 @@ def exibir_agenda(dia, atividades, materias):
                     except Exception as erro:
                         st.session_state["sip_agenda_notice"] = ("error", f"Não foi possível excluir: {erro}")
                     else:
-                        st.session_state["sip_agenda_notice"] = ("success", "Atividade excluída.")
+                        st.session_state["sip_agenda_notice"] = aviso_planejamento(
+                            "Atividade excluída.", verificar_planejamento_excluido(ident)
+                        )
                     st.session_state.pop("sip_delete_id", None)
                     st.rerun()
                 if nao.button("Cancelar", key=f"sip_cancel_{ident}", use_container_width=True):

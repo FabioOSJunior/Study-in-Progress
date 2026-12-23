@@ -1,59 +1,54 @@
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from uuid import uuid4
 
-from guardian.relatorios import executar_guardian
+from guardian.relatorios import executar_guardian, _gravar
 from guardian.diagnostico import (
-    analisar_falhas,
-    interpretar_diagnostico,
-    gerar_relatorio_diagnostico
+    analisar_falhas, interpretar_diagnostico, gerar_relatorio_diagnostico,
 )
 
 
 def main():
+    pasta = Path("reports")
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        # Um caminho exclusivo impede reutilizar o XML de uma execução anterior.
+        novo = pasta / f"resultados-{uuid4().hex}.xml"
+        processo = subprocess.run([
+            sys.executable, "-m", "pytest", "-v", f"--junitxml={novo}"
+        ])
+        if not novo.is_file():
+            raise ValueError(f"O pytest não gerou XML (código {processo.returncode}).")
+        resumo = executar_guardian(processo.returncode, novo)
+        falhas = interpretar_diagnostico(analisar_falhas(novo))
+        aviso = resumo.get("motivo")
+        if not resumo["total"]:
+            aviso = "Nenhum teste coletado."
+        elif not resumo["sucesso"] and not aviso:
+            aviso = "O XML indica falhas ou erros sem detalhes individuais."
+        gerar_relatorio_diagnostico(falhas, aviso)
+        novo.replace(pasta / "resultados.xml")
+    except (OSError, ET.ParseError, ValueError, LookupError) as erro:
+        mensagem = f"Guardian: verificação inconclusiva. {erro}"
+        print(mensagem, file=sys.stderr)
+        try:
+            for nome in ("relatorio_tecnico.txt", "relatorio_usuario.txt", "diagnostico.txt"):
+                _gravar(nome, mensagem)
+        except OSError as escrita:
+            print(f"Erro ao gravar relatórios: {escrita}", file=sys.stderr)
+        return 1
 
-    print("\n================================")
-    print("     STUDYFLOW GUARDIAN")
-    print("================================\n")
-
-    pasta_relatorios = Path("reports")
-    pasta_relatorios.mkdir(parents=True, exist_ok=True)
-    caminho_resultados = pasta_relatorios / "resultados.xml"
-    caminho_resultados.unlink(missing_ok=True)
-
-    print("Executando testes automatizados...\n")
-
-    resultado = subprocess.run([
-        sys.executable,
-        "-m",
-        "pytest",
-        "-v",
-        "--junitxml=reports/resultados.xml"
-    ])
-
-    print("\nInterpretando resultados...\n")
-
-    if not caminho_resultados.exists():
-        print("\nO pytest não gerou resultados.xml; não há relatório JUnit para analisar.")
-        sys.exit(resultado.returncode or 1)
-
-    executar_guardian()
-
-    # Analisa as falhas encontradas
-    diagnosticos = analisar_falhas()
-
-    # Interpreta os erros identificados
-    resultados_diagnostico = interpretar_diagnostico(diagnosticos)
-
-    # Gera o relatório de diagnóstico
-    gerar_relatorio_diagnostico(resultados_diagnostico)
-
-    print("\nRelatório de diagnóstico gerado com sucesso!")
-
-    if resultado.returncode != 0:
-        print("\nATENÇÃO: Foram encontrados problemas nos testes.")
-        sys.exit(1)
+    for falha in falhas:
+        print(f"{falha['tipo']} em {falha['arquivo']}::{falha['teste']} "
+              f"({falha['tipo_erro']}): {falha['mensagem']}")
+    if not resumo["sucesso"]:
+        print(aviso if not falhas else "Consulte reports/diagnostico.txt.")
+        return processo.returncode or 1
+    print("Guardian: verificação aprovada.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
