@@ -270,3 +270,33 @@ def verificar_tarefa_excluida(tarefa_id):
 
     finally:
         conexao.close()
+
+
+# SIP_TRANSFERENCIA_MATERIAS_V1
+def verificar_transferencia_materia(resultado):
+    """Confirma que os IDs transferidos apontam ao destino e a origem sumiu."""
+    origem = resultado["origem_id"]
+    destino = resultado["destino_id"]
+    conexao = conectar()
+    try:
+        if conexao.execute("SELECT 1 FROM materias WHERE id = ?", (origem,)).fetchone():
+            return {"status": "nao_confirmado", "mensagem": "A matéria original ainda existe."}
+        if not conexao.execute("SELECT 1 FROM materias WHERE id = ?", (destino,)).fetchone():
+            return {"status": "nao_confirmado", "mensagem": "A matéria de destino não foi encontrada."}
+        for tarefa_id in resultado["tarefas_ids"]:
+            linha = conexao.execute(
+                "SELECT materia_id FROM tarefas WHERE id = ?", (tarefa_id,)
+            ).fetchone()
+            if linha != (destino,):
+                return {"status": "nao_confirmado", "mensagem": "Uma tarefa não foi transferida corretamente."}
+        for planejamento_id in resultado["planejamento_ids"]:
+            linha = conexao.execute(
+                "SELECT materia_id FROM planejamentos WHERE id = ?", (planejamento_id,)
+            ).fetchone()
+            if linha != (destino,):
+                return {"status": "nao_confirmado", "mensagem": "Um planejamento não foi transferido corretamente."}
+        return {"status": "confirmado", "mensagem": "Transferência e exclusão confirmadas pelo Guardian."}
+    except Exception as erro:
+        return {"status": "erro", "mensagem": str(erro)}
+    finally:
+        conexao.close()
