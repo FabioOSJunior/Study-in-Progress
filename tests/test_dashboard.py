@@ -88,3 +88,26 @@ def test_checkbox_reverte_estado_se_atualizacao_falhar(monkeypatch):
     dashboard.alterar_conclusao(40, chave, False)
     assert estado[chave] is False
     assert estado["sip_task_notice"][0] == "error"
+
+
+def test_confirmacao_guardian_exibe_toast(monkeypatch):
+    from modules import dashboard
+    estado = {"sip_task_notice": ("success", "Tarefa concluída! Verificada pelo Guardian.")}
+    chamadas = []
+    monkeypatch.setattr(dashboard.st, "session_state", estado)
+    monkeypatch.setattr(dashboard.st, "toast", lambda texto, icon=None: chamadas.append((texto, icon)))
+    dashboard.exibir_aviso_tarefa()
+    assert chamadas == [("Tarefa concluída! Verificada pelo Guardian.", "🛡️")]
+    assert "sip_task_notice" not in estado
+    dashboard.exibir_aviso_tarefa()
+    assert len(chamadas) == 1
+
+
+def test_falha_guardian_mantem_aviso_visivel(monkeypatch):
+    from modules import dashboard
+    estado = {"sip_task_notice": ("warning", "Status salvo; confirmação pendente.")}
+    avisos = []
+    monkeypatch.setattr(dashboard.st, "session_state", estado)
+    monkeypatch.setattr(dashboard.st, "warning", avisos.append)
+    dashboard.exibir_aviso_tarefa()
+    assert avisos == ["Status salvo; confirmação pendente."]

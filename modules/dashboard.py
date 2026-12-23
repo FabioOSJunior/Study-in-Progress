@@ -60,7 +60,7 @@ def card(titulo, numero, detalhe, cor, simbolo):
 
 def exibir_progresso(total, concluidas, andamento, pendentes):
     percentual = 100 * concluidas / total if total else 0
-    with st.container(border=True, key="sip_progress"):
+    with st.container(border=False, key="sip_progress"):
         st.markdown("### Progresso das tarefas")
         st.html(
             f"""
@@ -119,6 +119,20 @@ def alterar_conclusao(tarefa_id, chave, concluida_original):
         st.session_state[mensagem] = ("success", texto + " Verificada pelo Guardian.")
 
 
+def exibir_aviso_tarefa():
+    """Exibe a confirmação no início da página, sem deslocar os cards."""
+    aviso = st.session_state.pop("sip_task_notice", None)
+    if not aviso:
+        return
+    tipo, texto = aviso
+    if tipo == "success":
+        st.toast(texto, icon="🛡️")
+    elif tipo == "warning":
+        st.warning(texto)
+    else:
+        st.error(texto)
+
+
 def classificar_prazo(prazo, hoje):
     if prazo is None:
         return "neutral", "Sem prazo"
@@ -169,11 +183,6 @@ def exibir_tarefas_dashboard(tarefas, hoje):
         vencem_hoje = sum(converter_data(t[4]) == hoje for t in abertas)
         st.caption(f"{len(abertas)} em aberto · {atrasadas} atrasadas · {vencem_hoje} vencem hoje")
 
-        aviso = st.session_state.pop("sip_task_notice", None)
-        if aviso:
-            tipo, texto = aviso
-            {"success": st.success, "warning": st.warning, "error": st.error}[tipo](texto)
-
         if not abertas:
             st.html('<div class="sip-empty"><strong>Tudo em dia!</strong>'
                     '<span>Nenhuma tarefa aberta.</span></div>')
@@ -214,6 +223,7 @@ def exibir_materias_resumo(materias, tarefas):
 
 
 def exibir_dashboard():
+    exibir_aviso_tarefa()
     hoje = date.today()
     materias = listar_materias()
     tarefas = listar_tarefas()
@@ -238,11 +248,12 @@ def exibir_dashboard():
     st.html(f'<div class="sip-kpi-grid">{html_cards}</div>')
 
     dia, atividades = exibir_calendario()
-    agenda, progresso = st.columns([1.6, 1], gap="medium")
-    with agenda:
-        exibir_agenda(dia, atividades, materias)
-    with progresso:
-        exibir_progresso(total, concluidas, andamento, pendentes)
+    with st.container(key="sip_overview_row"):
+        agenda, progresso = st.columns([1.6, 1], gap="medium", border=True)
+        with agenda:
+            exibir_agenda(dia, atividades, materias)
+        with progresso:
+            exibir_progresso(total, concluidas, andamento, pendentes)
 
     # Todo o espaço horizontal para concluir e reabrir tarefas sem sair do painel.
     exibir_tarefas_dashboard(tarefas, hoje)

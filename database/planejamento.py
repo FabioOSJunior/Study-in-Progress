@@ -1,4 +1,6 @@
 
+from datetime import date, time
+
 from database.conexao import conectar
 
 
@@ -99,6 +101,40 @@ def listar_planejamentos(data_inicio, data_fim):
 
         return cursor.fetchall()
 
+    finally:
+        conexao.close()
+
+
+def atualizar_planejamento(
+    planejamento_id,
+    titulo,
+    materia_id,
+    data,
+    hora_inicio,
+    duracao,
+    descricao=""
+):
+    """Atualiza um planejamento existente sem alterar seu ID."""
+    titulo = titulo.strip()
+    if not titulo:
+        raise ValueError("Informe o nome da atividade.")
+    if isinstance(duracao, bool) or not isinstance(duracao, int) or duracao <= 0:
+        raise ValueError("A duração deve ser um número inteiro positivo.")
+    data = date.fromisoformat(data).isoformat()
+    hora_inicio = time.fromisoformat(hora_inicio).strftime("%H:%M")
+    criar_tabela_planejamentos()
+
+    conexao = conectar()
+    try:
+        cursor = conexao.execute("""
+            UPDATE planejamentos
+            SET titulo = ?, materia_id = ?, data = ?,
+                hora_inicio = ?, duracao = ?, descricao = ?
+            WHERE id = ?
+        """, (titulo, materia_id, data, hora_inicio, duracao,
+              descricao, planejamento_id))
+        conexao.commit()
+        return cursor.rowcount > 0
     finally:
         conexao.close()
 

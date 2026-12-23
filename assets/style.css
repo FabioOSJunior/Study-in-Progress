@@ -96,7 +96,7 @@
 .sip-datebox { min-width:50px; text-align:center; border-right:1px solid #3a4051; padding-right:9px; font-variant-numeric: tabular-nums; }
 .sip-datebox strong { display:block; font-size:18px; color:var(--sip-text); line-height:1.2; }
 .sip-datebox small { display:block; color:var(--sip-muted); font-size:9px; }
-.sip-subject-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); gap:14px; }
+.sip-subject-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
 .sip-subject { background:var(--sip-card); border-radius:10px; padding:15px; min-width:0; }
 .sip-subject-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .sip-subject-top strong { font-size:15px; overflow-wrap:anywhere; min-width:0; }
@@ -147,4 +147,17 @@ div.stButton > button, [data-testid="stFormSubmitButton"] button { border-radius
   .sip-day-count { font-size:11px; }
   .sip-symbol { flex-basis:30px; height:30px; }
   .sip-kpi-top, .sip-kpi > small { font-size:12px; }
+}
+
+/* As bordas das colunas nativas mantêm os painéis da mesma altura. */
+.st-key-sip_overview_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-sip_agenda):has(> [data-testid="stColumn"] .st-key-sip_progress) > [data-testid="stColumn"] {
+  background:var(--sip-panel); border-color:var(--sip-border); border-radius:15px;
+}
+.st-key-sip_agenda .sip-event { min-height:66px; }
+.st-key-sip_agenda [data-testid="stForm"] { margin:6px 0 8px; }
+@media (max-width: 1050px) {
+  .sip-subject-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  .sip-subject-grid { grid-template-columns:1fr; }
 }
