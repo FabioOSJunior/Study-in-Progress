@@ -1,0 +1,150 @@
+/* Study in Progress — shared visual system */
+:root {
+  --sip-bg: #151821;
+  --sip-panel: #1d222e;
+  --sip-card: #222735;
+  --sip-border: #33394a;
+  --sip-text: #f5f6fc;
+  --sip-muted: #a5adbf;
+  --sip-purple: #a78bfa;
+  --sip-green: #5ee0ad;
+  --sip-amber: #f5c46a;
+}
+.stApp { background: var(--sip-bg); }
+[data-testid="stAppViewContainer"] .block-container {
+  max-width: 1600px; padding: 5rem clamp(1rem, 2.7vw, 2.6rem) 3.5rem;
+}
+[data-testid="stSidebar"] {
+  background: #1a1e29; border-right: 1px solid #2b3040;
+}
+[data-testid="stSidebar"] [role="radiogroup"] { gap: .65rem; }
+[data-testid="stSidebar"] [role="radiogroup"] > label {
+  padding: .95rem .9rem; border-radius: 11px; border: 1px solid transparent;
+}
+[data-testid="stSidebar"] [role="radiogroup"] > label:hover { background: #252a38; }
+[data-testid="stSidebar"] [role="radiogroup"] > label:has(input:checked) {
+  background: #302746; border-color: #51406e; color: #e8dcff;
+}
+.sip-brand { display:flex; gap: 10px; align-items:center; margin: 8px 0 22px; }
+.sip-brand-sign {
+  display:grid; place-items:center; position:relative; flex:none; width:36px; height:36px;
+  color:white; font-size:23px; font-weight:800; border-radius:11px;
+  background: linear-gradient(140deg,#9b79fa,#6b46c5);
+}
+.sip-brand-sign span { position:absolute; font-size:12px; bottom:2px; right:4px; }
+.sip-brand strong { display:block; font-size:17px; line-height:1.3; letter-spacing:-.3px; }
+.sip-brand small { display:block; color:var(--sip-muted); font-size:14px; margin-top:7px; }
+.sip-hero { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; padding-bottom:12px; }
+.sip-hero h1 { padding:0; font-size:36px; line-height:1.25; letter-spacing:-1.1px; font-weight:730; margin:0; color:var(--sip-text); }
+.sip-hero p { color:var(--sip-muted); margin:8px 0 0; font-size:15px; }
+.sip-hero time { color:var(--sip-muted); font-size:13px; padding:10px 14px; background:#222735; border:1px solid var(--sip-border); border-radius:8px; }
+.sip-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:10px; }
+.sip-kpi { background:var(--sip-panel); border:1px solid var(--sip-border); border-radius:15px; padding:19px 20px; min-width:0; }
+.sip-kpi-top { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:14px; color:var(--sip-muted); }
+.sip-kpi > strong { display:block; font-size:36px; letter-spacing:-1.2px; line-height:1.3; margin-top:7px; color:var(--sip-text); font-variant-numeric:tabular-nums; }
+.sip-kpi > small { display:block; font-size:13px; color:var(--sip-muted); line-height:1.5; margin-top:4px; }
+.sip-symbol {display:grid; place-items:center; flex:0 0 36px; height:36px; border-radius:8px; font-weight:750; font-size:20px;}
+.sip-symbol.purple,.sip-pill.purple { color:#c4b5fd; background:#392d58; }
+.sip-symbol.green,.sip-pill.green { color:#79e7bf; background:#223e38; }
+.sip-symbol.amber,.sip-pill.amber { color:#f8ce84; background:#44382c; }
+.sip-symbol.blue { color:#91befd; background:#293d5b; }
+.sip-pill.red { color:#ff9b9b; background:#492d38; }
+.sip-pill { padding:5px 10px; border-radius:7px; font-size:12px; font-weight:650; white-space:nowrap; }
+[data-testid="stVerticalBlockBorderWrapper"] { border-color:var(--sip-border); }
+.st-key-sip_calendar,
+.st-key-sip_agenda,
+.st-key-sip_progress,
+.st-key-sip_deadlines,
+.st-key-sip_subjects {
+  background:var(--sip-panel); border-radius:15px;
+}
+.st-key-sip_calendar h3, .st-key-sip_agenda h3, .st-key-sip_progress h3,
+.st-key-sip_deadlines h3, .st-key-sip_subjects h3 {
+  font-size:20px; padding:0; margin:0; font-weight:700; letter-spacing:-.3px;
+}
+.st-key-sip_calendar [data-testid="stCaptionContainer"],
+.st-key-sip_agenda [data-testid="stCaptionContainer"] { margin-top:-3px; }
+[class*="st-key-sip_day_"] { background:#232837; border-radius:10px; min-width:0; }
+.sip-weekday { color:var(--sip-muted); font-size:13px; text-align:center; font-weight:700; }
+[class*="st-key-sip_day_"] button { min-height:56px; border-radius:10px; }
+[class*="st-key-sip_day_"] button p { font-size:25px; font-weight:730; }
+.sip-day-count { text-align:center; font-size:12px; color:var(--sip-muted); min-height:24px; }
+.sip-day-event { padding:4px 6px; border-radius:5px; background:#362b52; color:#d6c8ff; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sip-agenda-summary { color:var(--sip-muted); font-size:14px; margin:4px 0 8px; }
+.sip-agenda-summary strong { color:var(--sip-purple); }
+.sip-event { display:flex; gap:10px; align-items:flex-start; padding:9px 10px; border-left:3px solid var(--sip-purple); background:var(--sip-card); border-radius:8px; }
+.sip-event-time { min-width:86px; font-size:11px; color:#c4b5fd; font-weight:680; padding:2px 0; font-variant-numeric:tabular-nums; }
+.sip-event-body, .sip-list-main { flex:1; min-width:0; }
+.sip-event-body strong,.sip-list-main strong { display:block; color:var(--sip-text); font-size:13px; overflow-wrap:anywhere; }
+.sip-event-body small,.sip-event-body span,.sip-list-main small { display:block; font-size:11px; color:var(--sip-muted); margin-top:3px; overflow-wrap:anywhere; }
+.sip-empty { border:1px dashed #42495b; border-radius:10px; padding:28px 18px; text-align:center; color:var(--sip-muted); }
+.sip-empty strong { display:block; color:#d7dceb; font-size:15px; }
+.sip-empty span { display:block; font-size:14px; margin-top:7px; }
+.sip-ring {
+  width:164px; height:164px; margin:7px auto 8px; border-radius:50%; display:grid; place-items:center;
+  background:conic-gradient(#5ee0ad 0% var(--progress), #34394c var(--progress) 100%);
+}
+.sip-ring-center { background:var(--sip-panel); display:grid; place-content:center; text-align:center; width:136px; height:136px; border-radius:50%; }
+.sip-ring-center strong { font-size:34px; font-weight:750; letter-spacing:-1px; line-height:1.15; color:var(--sip-text); font-variant-numeric:tabular-nums; }
+.sip-ring-center small { color:var(--sip-muted); font-size:13px; }
+.sip-chart-detail { color:var(--sip-muted); font-size:13px; text-align:center; padding-bottom:10px; }
+.sip-legend {display:flex; align-items:center; gap:8px; padding:10px 0; font-size:14px; color:var(--sip-muted); border-top:1px solid #303646;}
+.sip-legend strong { margin-left:auto; color:var(--sip-text); font-variant-numeric:tabular-nums; }
+.sip-dot { width:8px; height:8px; flex:none; border-radius:50%; background:var(--sip-purple); }
+.sip-dot.green { background:var(--sip-green); } .sip-dot.amber { background:var(--sip-amber); }
+.sip-deadline {display:flex; gap:10px; align-items:center; background:var(--sip-card); padding:9px; border-radius:8px;}
+.sip-datebox { min-width:50px; text-align:center; border-right:1px solid #3a4051; padding-right:9px; font-variant-numeric: tabular-nums; }
+.sip-datebox strong { display:block; font-size:18px; color:var(--sip-text); line-height:1.2; }
+.sip-datebox small { display:block; color:var(--sip-muted); font-size:9px; }
+.sip-subject-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); gap:14px; }
+.sip-subject { background:var(--sip-card); border-radius:10px; padding:15px; min-width:0; }
+.sip-subject-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.sip-subject-top strong { font-size:15px; overflow-wrap:anywhere; min-width:0; }
+.sip-subject small { color:var(--sip-muted); font-size:12px; }
+.sip-mini-track { height:5px; border-radius:8px; background:#373e50; overflow:hidden; margin:9px 0 3px; }
+.sip-mini-track span { display:block; height:100%; background:var(--sip-purple); border-radius:8px; }
+/* Shared controls on Matérias and Tarefas, without changing their CRUD. */
+div.stButton > button, [data-testid="stFormSubmitButton"] button { border-radius:9px; font-weight:600; }
+[data-testid="stForm"], [data-testid="stExpander"] details {
+  background:var(--sip-panel); border-color:var(--sip-border); border-radius:12px;
+}
+[data-testid="stForm"] { padding:1rem; }
+[data-testid="stMarkdownContainer"] hr { border-color:#323748; margin:1.1rem 0; }
+@media (max-width: 1050px) {
+  .sip-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  [data-testid="stAppViewContainer"] .block-container { padding:4.7rem 1.2rem 2.5rem; }
+}
+@media (max-width: 600px) {
+  .sip-hero h1 { font-size:29px; }
+  .sip-kpi { padding:15px; }
+  .sip-kpi > strong { font-size:25px; }
+  .sip-event { flex-wrap:wrap; }
+  .sip-event-time { min-width:0; }
+}
+
+/* Layout refinements: keep the hero below Streamlit's sticky toolbar. */
+[data-testid="stSidebar"] [role="radiogroup"] label p { font-size:15px; }
+.st-key-sip_calendar [data-testid="stVerticalBlock"] { gap: .8rem; }
+.st-key-sip_agenda [data-testid="stExpander"] details summary { padding-top: .9rem; padding-bottom: .9rem; }
+.st-key-sip_agenda [data-testid="stCaptionContainer"] p,
+.st-key-sip_calendar [data-testid="stCaptionContainer"] p,
+.st-key-sip_deadlines [data-testid="stCaptionContainer"] p { font-size:13px; color:var(--sip-muted); line-height:1.5; }
+.sip-pill.neutral { color:#c0c8db; background:#343b4d; }
+[class*="st-key-sip_task_row_"] { background:var(--sip-card); border-radius:10px; }
+[class*="st-key-sip_task_row_"] [data-testid="stCheckbox"] label { gap:10px; align-items:flex-start; }
+[class*="st-key-sip_task_row_"] [data-testid="stCheckbox"] label p { font-size:15px; font-weight:630; overflow-wrap:anywhere; }
+[class*="st-key-sip_task_row_"] [data-testid="stCheckbox"] label:has(input:checked) p { color:#a5adbf; text-decoration:line-through; }
+.sip-task-subtitle { padding-left:28px; color:var(--sip-muted); font-size:13px; overflow-wrap:anywhere; }
+.sip-task-meta { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; }
+.sip-task-meta > span:first-child { font-size:13px; color:var(--sip-muted); font-variant-numeric:tabular-nums; }
+.st-key-sip_agenda .sip-event { padding:12px 15px; gap:13px; }
+.st-key-sip_agenda .sip-event-time { font-size:13px; }
+.st-key-sip_agenda .sip-event-body strong { font-size:15px; }
+.st-key-sip_agenda .sip-event-body small, .st-key-sip_agenda .sip-event-body span { font-size:13px; }
+@media (max-width: 600px) {
+  .sip-task-meta { justify-content:flex-start; }
+  .sip-task-subtitle { padding-left:0; }
+  .sip-day-count { font-size:11px; }
+  .sip-symbol { flex-basis:30px; height:30px; }
+  .sip-kpi-top, .sip-kpi > small { font-size:12px; }
+}
