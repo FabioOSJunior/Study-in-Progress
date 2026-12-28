@@ -1,37 +1,62 @@
+from math import isfinite
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
+def _aprovado(dados):
+    return (dados["total"] > 0 and dados["aprovados"] > 0
+            and not dados["falhas"] and not dados["erros"]
+            and dados.get("sucesso", True))
+
+
 def ler_resultados(caminho_xml="reports/resultados.xml"):
+    raiz = ET.parse(caminho_xml).getroot()
+    if raiz.tag not in ("testsuite", "testsuites"):
+        raise ValueError("Formato JUnit inválido.")
 
-    # Abre e interpreta o arquivo XML
-    arvore = ET.parse(caminho_xml)
+    total = falhas = erros = ignorados = tempo = 0
+    for conjunto in raiz.iter("testsuite"):
+        # Suítes agrupadoras já incluem os totais das filhas.
+        casos = conjunto.findall("testcase")
+        atributos = {} if conjunto.find("testsuite") is not None else conjunto.attrib
 
-    raiz = arvore.getroot()
+        def contar(campo, tag=None):
+            declarado = int(atributos.get(campo, 0))
+            if declarado < 0:
+                raise ValueError(f"Contagem JUnit negativa: {campo}.")
+            observado = len(casos) if tag is None else sum(
+                caso.find(tag) is not None for caso in casos
+            )
+            return max(observado, declarado)
 
-    # Pytest pode gravar um <testsuite> ou um <testsuites> com vários
-    # conjuntos, dependendo da versão e dos plugins instalados.
-    conjuntos = [raiz] if raiz.tag == "testsuite" else raiz.findall("testsuite")
-    if not conjuntos and raiz.tag == "testsuites":
-        conjuntos = raiz.findall(".//testsuite")
+        total += contar("tests")
+        falhas += contar("failures", "failure")
+        erros += contar("errors", "error")
+        ignorados += contar("skipped", "skipped")
+        duracao = float(atributos.get("time", 0))
+        if not isfinite(duracao) or duracao < 0:
+            raise ValueError("Duração JUnit inválida.")
+        tempo += duracao
 
-    total = sum(int(item.attrib.get("tests", 0)) for item in conjuntos)
-    falhas = sum(int(item.attrib.get("failures", 0)) for item in conjuntos)
-    erros = sum(int(item.attrib.get("errors", 0)) for item in conjuntos)
-    ignorados = sum(int(item.attrib.get("skipped", 0)) for item in conjuntos)
-    tempo = sum(float(item.attrib.get("time", 0)) for item in conjuntos)
+    aprovados = max(0, total - falhas - erros - ignorados)
 
-    # Calcula os testes aprovados
-    aprovados = total - falhas - erros - ignorados
-
-    return {
+    resultados = {
         "total": total,
         "aprovados": aprovados,
         "falhas": falhas,
         "erros": erros,
         "ignorados": ignorados,
         "tempo": tempo,
-        "sucesso": falhas == 0 and erros == 0
     }
+    resultados["sucesso"] = _aprovado(resultados)
+    return resultados
+
+
+def _gravar(nome, conteudo):
+    pasta = Path("reports")
+    pasta.mkdir(parents=True, exist_ok=True)
+    (pasta / nome).write_text(conteudo, encoding="utf-8")
+
 
 def gerar_relatorio_tecnico(resultados):
 
@@ -51,22 +76,21 @@ Ignorados: {resultados['ignorados']}
 
 Tempo de execução: {resultados['tempo']} segundos
 
-STATUS GERAL: {'APROVADO' if resultados.get('sucesso', resultados['falhas'] == 0 and resultados['erros'] == 0) else 'REPROVADO'}
+STATUS GERAL: {'APROVADO' if _aprovado(resultados) else 'REPROVADO'}
+{resultados.get('motivo', 'Nenhum teste coletado.' if not resultados['total'] else '')}
 
 ========================================
 """
 
-    with open("reports/relatorio_tecnico.txt", "w", encoding="utf-8") as arquivo:
-        arquivo.write(conteudo)
+    _gravar("relatorio_tecnico.txt", conteudo)
 
 
 def gerar_relatorio_usuario(resultados):
 
-    sucesso = resultados.get(
-        'sucesso', resultados['falhas'] == 0 and resultados['erros'] == 0
-    )
-
-    status = "Sistema funcionando normalmente!" if sucesso else "Foram identificados problemas no sistema."
+    status = "Sistema funcionando normalmente!" if _aprovado(resultados) else "Foram identificados problemas no sistema."
+    if not resultados["total"]:
+        status = "Nenhum teste coletado. Verificação inconclusiva."
+    status = resultados.get("motivo", status)
 
     conteudo = f"""
 ========================================
@@ -82,18 +106,20 @@ Verificações aprovadas: {resultados['aprovados']}
 ========================================
 """
 
-    with open("reports/relatorio_usuario.txt", "w", encoding="utf-8") as arquivo:
-        arquivo.write(conteudo)
+    _gravar("relatorio_usuario.txt", conteudo)
 
-def executar_guardian():
 
-    # Lê os resultados do Pytest
-    resultados = ler_resultados()
-
-    # Gera os dois relatórios
+def executar_guardian(codigo_pytest=0, caminho_xml="reports/resultados.xml"):
+    resultados = ler_resultados(caminho_xml)
+    if resultados["total"] and resultados["ignorados"] == resultados["total"] and not (
+        resultados["falhas"] or resultados["erros"]
+    ):
+        resultados["motivo"] = "Todos os testes foram ignorados. Verificação inconclusiva."
+    if codigo_pytest:
+        resultados["sucesso"] = False
+        if resultados["aprovados"] and not (resultados["falhas"] or resultados["erros"]):
+            resultados["motivo"] = f"Verificação interrompida pelo pytest (código {codigo_pytest})."
     gerar_relatorio_tecnico(resultados)
     gerar_relatorio_usuario(resultados)
-
-    print("\nStudyFlow Guardian executado!")
     print(f"Testes analisados: {resultados['total']}")
-    print("Relatórios gerados com sucesso!")
+    return resultados

@@ -7,14 +7,14 @@ from database.conexao import conectar
 # ==========================================
 
 def verificar_materia_cadastrada(nome, prioridade):
-    conexao = conectar()
-
+    conexao = None
     try:
+        conexao = conectar()
         cursor = conexao.cursor()
         cursor.execute("""
             SELECT id, nome, prioridade
             FROM materias
-            WHERE nome = ? AND prioridade = ?;
+            WHERE nome = ? AND prioridade IS ? ORDER BY id DESC LIMIT 1;
         """, (nome, prioridade))
 
         materia = cursor.fetchone()
@@ -43,13 +43,14 @@ def verificar_materia_cadastrada(nome, prioridade):
         }
 
     finally:
-        conexao.close()
+        if conexao is not None:
+            conexao.close()
 
 
 def verificar_materia_atualizada(materia_id, nome, prioridade):
-    conexao = conectar()
-
+    conexao = None
     try:
+        conexao = conectar()
         cursor = conexao.cursor()
         cursor.execute("""
             SELECT id, nome, prioridade
@@ -90,13 +91,14 @@ def verificar_materia_atualizada(materia_id, nome, prioridade):
         }
 
     finally:
-        conexao.close()
+        if conexao is not None:
+            conexao.close()
 
 
 def verificar_materia_excluida(materia_id):
-    conexao = conectar()
-
+    conexao = None
     try:
+        conexao = conectar()
         cursor = conexao.cursor()
         cursor.execute("""
             SELECT id
@@ -129,7 +131,8 @@ def verificar_materia_excluida(materia_id):
         }
 
     finally:
-        conexao.close()
+        if conexao is not None:
+            conexao.close()
 
 
 # ==========================================
@@ -139,17 +142,18 @@ def verificar_materia_excluida(materia_id):
 def verificar_tarefa_cadastrada(
     materia_id, titulo, descricao, prazo
 ):
-    conexao = conectar()
-
+    conexao = None
     try:
+        conexao = conectar()
         cursor = conexao.cursor()
         cursor.execute("""
             SELECT id, materia_id, titulo, descricao, prazo, status
             FROM tarefas
             WHERE materia_id = ?
               AND titulo = ?
-              AND descricao = ?
-              AND prazo = ?
+              AND descricao IS ?
+              AND prazo IS ?
+              AND status = 'Pendente'
             ORDER BY id DESC
             LIMIT 1;
         """, (materia_id, titulo, descricao, prazo))
@@ -179,15 +183,16 @@ def verificar_tarefa_cadastrada(
         }
 
     finally:
-        conexao.close()
+        if conexao is not None:
+            conexao.close()
 
 
 def verificar_tarefa_atualizada(
     tarefa_id, titulo, descricao, prazo, status
 ):
-    conexao = conectar()
-
+    conexao = None
     try:
+        conexao = conectar()
         cursor = conexao.cursor()
         cursor.execute("""
             SELECT id, titulo, descricao, prazo, status
@@ -230,13 +235,14 @@ def verificar_tarefa_atualizada(
         }
 
     finally:
-        conexao.close()
+        if conexao is not None:
+            conexao.close()
 
 
 def verificar_tarefa_excluida(tarefa_id):
-    conexao = conectar()
-
+    conexao = None
     try:
+        conexao = conectar()
         cursor = conexao.cursor()
         cursor.execute("""
             SELECT id
@@ -269,16 +275,18 @@ def verificar_tarefa_excluida(tarefa_id):
         }
 
     finally:
-        conexao.close()
+        if conexao is not None:
+            conexao.close()
 
 
 # SIP_TRANSFERENCIA_MATERIAS_V1
 def verificar_transferencia_materia(resultado):
     """Confirma que os IDs transferidos apontam ao destino e a origem sumiu."""
-    origem = resultado["origem_id"]
-    destino = resultado["destino_id"]
-    conexao = conectar()
+    conexao = None
     try:
+        origem = resultado["origem_id"]
+        destino = resultado["destino_id"]
+        conexao = conectar()
         if conexao.execute("SELECT 1 FROM materias WHERE id = ?", (origem,)).fetchone():
             return {"status": "nao_confirmado", "mensagem": "A matéria original ainda existe."}
         if not conexao.execute("SELECT 1 FROM materias WHERE id = ?", (destino,)).fetchone():
@@ -288,15 +296,61 @@ def verificar_transferencia_materia(resultado):
                 "SELECT materia_id FROM tarefas WHERE id = ?", (tarefa_id,)
             ).fetchone()
             if linha != (destino,):
-                return {"status": "nao_confirmado", "mensagem": "Uma tarefa não foi transferida corretamente."}
+                return {"status": "nao_confirmado", "mensagem": f"Tarefa {tarefa_id} não foi transferida corretamente."}
         for planejamento_id in resultado["planejamento_ids"]:
             linha = conexao.execute(
                 "SELECT materia_id FROM planejamentos WHERE id = ?", (planejamento_id,)
             ).fetchone()
             if linha != (destino,):
-                return {"status": "nao_confirmado", "mensagem": "Um planejamento não foi transferido corretamente."}
+                return {"status": "nao_confirmado", "mensagem": f"Planejamento {planejamento_id} não foi transferido corretamente."}
         return {"status": "confirmado", "mensagem": "Transferência e exclusão confirmadas pelo Guardian."}
     except Exception as erro:
         return {"status": "erro", "mensagem": str(erro)}
     finally:
-        conexao.close()
+        if conexao is not None:
+            conexao.close()
+
+
+def _verificar_planejamento(operacao, planejamento_id, esperado):
+    conexao = None
+    try:
+        conexao = conectar()
+        linha = conexao.execute("""
+            SELECT titulo, materia_id, data, hora_inicio, duracao, descricao
+            FROM planejamentos WHERE id = ?
+        """, (planejamento_id,)).fetchone()
+        confirmado = linha == esperado
+        return {
+            "operacao": operacao,
+            "registro_id": planejamento_id,
+            "status": "confirmado" if confirmado else "nao_confirmado",
+            "mensagem": "Operação confirmada." if confirmado else
+                        "O planejamento não corresponde ao estado esperado."
+        }
+    except Exception as erro:
+        return {"operacao": operacao, "status": "erro", "mensagem": str(erro)}
+    finally:
+        if conexao is not None:
+            conexao.close()
+
+
+def verificar_planejamento_cadastrado(
+    planejamento_id, titulo, materia_id, data, hora_inicio, duracao, descricao=""
+):
+    return _verificar_planejamento(
+        "Cadastro de planejamento", planejamento_id,
+        (titulo, materia_id, data, hora_inicio, duracao, descricao)
+    )
+
+
+def verificar_planejamento_atualizado(
+    planejamento_id, titulo, materia_id, data, hora_inicio, duracao, descricao=""
+):
+    return _verificar_planejamento(
+        "Atualização de planejamento", planejamento_id,
+        (titulo.strip(), materia_id, data, hora_inicio, duracao, descricao)
+    )
+
+
+def verificar_planejamento_excluido(planejamento_id):
+    return _verificar_planejamento("Exclusão de planejamento", planejamento_id, None)
