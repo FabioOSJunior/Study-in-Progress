@@ -5,6 +5,7 @@ import streamlit as st
 from modules.dashboard import exibir_dashboard
 from modules.materias import exibir_materias
 from modules.tarefas import exibir_tarefas
+from modules.sessoes import exibir_sessoes
 
 
 st.set_page_config(
@@ -26,12 +27,14 @@ st.sidebar.html(
     """)
 
 pagina = st.sidebar.radio(
-    "Navegação", ["Dashboard", "Matérias", "Tarefas"],
+    "Navegação", ["Dashboard", "Sessões", "Matérias", "Tarefas"],
     label_visibility="collapsed", key="sip_navigation",
 )
 
 if pagina == "Dashboard":
     exibir_dashboard()
+elif pagina == "Sessões":
+    exibir_sessoes()
 elif pagina == "Matérias":
     exibir_materias()
 else:

@@ -6,6 +6,7 @@ from unicodedata import normalize
 import streamlit as st
 
 from database.materias import listar_materias
+from modules.sessoes import exibir_indicadores
 from database.tarefas import listar_tarefas, atualizar_tarefa
 from guardian.operacoes import verificar_tarefa_atualizada
 from modules.calendario import exibir_calendario, exibir_agenda, formatar_dia
@@ -258,3 +259,4 @@ def exibir_dashboard():
     # Todo o espaço horizontal para concluir e reabrir tarefas sem sair do painel.
     exibir_tarefas_dashboard(tarefas, hoje)
     exibir_materias_resumo(materias, tarefas)
+    exibir_indicadores()
