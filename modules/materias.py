@@ -1,11 +1,13 @@
+import sqlite3
+
 import streamlit as st
 
 from database.materias import (
     cadastrar_materia,
-    listar_materias,
+    listar_para_exclusao,
     atualizar_materia,
     excluir_materia,
-    contar_tarefas_materia,
+    consultar_vinculos_materia,
     transferir_vinculos_e_excluir_materia,
 )
 
@@ -22,10 +24,6 @@ def exibir_materias():
     st.title("📚 Minhas matérias")
 
     st.write("Gerencie suas matérias e organize seus estudos.")
-
-    aviso_transferencia = st.session_state.pop("aviso_transferencia_materia", None)
-    if aviso_transferencia:
-        st.warning(aviso_transferencia)
 
     st.divider()
 
@@ -68,10 +66,11 @@ def exibir_materias():
 
             else:
 
-                sucesso = cadastrar_materia(
-                    nome.strip(),
-                    prioridade
-                )
+                try:
+                    sucesso = cadastrar_materia(nome.strip(), prioridade)
+                except (sqlite3.Error, OSError, RuntimeError):
+                    st.error("Cadastro interrompido. Confira o banco e o backup.")
+                    return
 
                 if sucesso:
 
@@ -111,7 +110,11 @@ def exibir_materias():
 
     st.subheader("Matérias cadastradas")
 
-    materias = listar_materias()
+    try:
+        materias, cadastros = listar_para_exclusao()
+    except (sqlite3.Error, OSError, RuntimeError):
+        st.error("Não foi possível verificar os cadastros. Confira o banco e o backup.")
+        return
 
     if materias:
 
@@ -194,153 +197,98 @@ def exibir_materias():
                                 )
 
                 st.divider()
-
-                # ==========================================
-
-                # SIP_TRANSFERENCIA_MATERIAS_V1
-                st.markdown("**Transferir vínculos e excluir matéria**")
-                destinos = [(outro_id, outro_nome) for outro_id, outro_nome, _ in materias
-                            if outro_id != id]
-                if destinos:
-                    opcoes = {outro_id: outro_nome for outro_id, outro_nome in destinos}
-                    with st.form(f"transferir_materia_{id}"):
-                        destino_id = st.selectbox(
-                            "Transferir tarefas e planejamentos para",
-                            list(opcoes),
-                            format_func=lambda valor: opcoes[valor],
-                            key=f"destino_transferencia_{id}",
-                        )
-                        confirmar_transferencia = st.checkbox(
-                            f"Confirmo que desejo transferir os vínculos e excluir '{nome}'.",
-                            key=f"aceite_transferencia_{id}",
-                        )
-                        enviar_transferencia = st.form_submit_button(
-                            "Transferir e excluir matéria",
-                        )
-                        if enviar_transferencia:
-                            if not confirmar_transferencia:
-                                st.warning("Confirme a operação antes de continuar.")
-                            else:
-                                try:
-                                    resumo = transferir_vinculos_e_excluir_materia(id, destino_id)
-                                except Exception as erro:
-                                    st.error(f"Não foi possível concluir a transferência: {erro}")
-                                else:
-                                    verificacao = verificar_transferencia_materia(resumo)
-                                    st.session_state.pop("materia_para_excluir", None)
-                                    if verificacao.get("status") == "confirmado":
-                                        st.session_state["mensagem_guardian"] = (
-                                            "🛡️ Matéria excluída; "
-                                            f"{resumo['tarefas_transferidas']} tarefa(s) e "
-                                            f"{resumo['planejamentos_transferidos']} planejamento(s) "
-                                            "transferidos. Guardian confirmou!"
-                                        )
-                                    else:
-                                        st.session_state["aviso_transferencia_materia"] = (
-                                            "Transferência salva, mas a verificação não foi confirmada: "
-                                            + verificacao.get("mensagem", "erro desconhecido")
-                                        )
-                                    st.rerun()
-                else:
-                    st.caption("Cadastre outra matéria para poder transferir os vínculos.")
-
-                # EXCLUSÃO
-                # ==========================================
-
-                st.subheader("Excluir matéria")
-
-                if st.session_state.get("materia_para_excluir") == id:
-
-                    st.warning(
-                        f"Tem certeza que deseja excluir '{nome}'?"
-                    )
-
-                    coluna1, coluna2 = st.columns(2)
-
-                    with coluna1:
-
-                        confirmar = st.button(
-                            "Sim, excluir",
-                            key=f"confirmar_exclusao_{id}"
-                        )
-
-                    with coluna2:
-
-                        cancelar = st.button(
-                            "Cancelar",
-                            key=f"cancelar_exclusao_{id}"
-                        )
-
-                    if confirmar:
-
-                        try:
-                            tarefas_vinculadas = contar_tarefas_materia(id)
-
-                            if tarefas_vinculadas:
-                                st.session_state.pop(
-                                    "materia_para_excluir", None
-                                )
-                                st.session_state["aviso_exclusao_materia"] = (
-                                    f"Não é possível excluir '{nome}' porque "
-                                    f"ela está vinculada a {tarefas_vinculadas} "
-                                    f"{'tarefa' if tarefas_vinculadas == 1 else 'tarefas'}. "
-                                    "Reatribua ou exclua essas tarefas primeiro."
-                                )
-                                st.rerun()
-
-                            sucesso = excluir_materia(id)
-
-                            if sucesso:
-                                verificacao = verificar_materia_excluida(id)
-
-                                if verificacao["status"] == "confirmado":
-                                    st.session_state.pop(
-                                        "materia_para_excluir", None
-                                    )
-                                    st.session_state["mensagem_guardian"] = (
-                                        "🛡️ Matéria excluída e verificada "
-                                        "pelo Guardian!"
-                                    )
-                                    st.rerun()
-                                else:
-                                    st.error(
-                                        "A exclusão foi executada, mas o "
-                                        "Guardian não conseguiu confirmá-la."
-                                    )
-                            else:
-                                st.error(
-                                    "A matéria não foi excluída. Verifique se "
-                                    "ela ainda está vinculada a alguma tarefa."
-                                )
-
-                        except Exception as erro:
-                            st.error(
-                                "Não foi possível excluir a matéria. "
-                                f"Detalhe: {erro}"
-                            )
-
-                    if cancelar:
-
-                        st.session_state.pop(
-                            "materia_para_excluir",
-                            None
-                        )
-
-                        st.rerun()
-
-                else:
-
-                    excluir = st.button(
-                        "🗑️ Excluir matéria",
-                        key=f"excluir_{id}"
-                    )
-
-                    if excluir:
-
-                        st.session_state["materia_para_excluir"] = id
-
-                        st.rerun()
+                _exibir_exclusao(id, nome, materias, cadastros)
 
     else:
-
         st.info("Nenhuma matéria cadastrada.")
+
+
+def _selecionar_exclusao(materia_id, cadastros=None):
+    st.session_state["cadastros_exclusao"] = cadastros
+    st.session_state["materia_para_excluir"] = materia_id
+
+
+def _exibir_exclusao(origem, nome, materias, cadastros):
+    if st.session_state.get("materia_para_excluir") != origem:
+        st.button("🗑️ Excluir matéria", key=f"excluir_{origem}",
+                  on_click=_selecionar_exclusao, args=(origem, cadastros))
+        return
+
+    st.button("Cancelar", key=f"cancelar_exclusao_{origem}",
+              on_click=_selecionar_exclusao, args=(None,))
+    try:
+        vinculos = consultar_vinculos_materia(origem)
+    except (sqlite3.Error, ValueError):
+        st.error("Não foi possível consultar os vínculos. Tente novamente.")
+        return
+
+    nomes = {origem: nome}
+    destino = None
+    acao = "Confirmar exclusão"
+    if any(vinculos):
+        st.warning(f"“{nome}” tem {len(vinculos[0])} tarefa(s) e "
+                   f"{len(vinculos[1])} planejamento(s). Transfira os vínculos para excluir.")
+        opcoes = {i: n for i, n, _ in materias if i != origem}
+        if not opcoes:
+            st.info("Cadastre outra matéria para receber os vínculos.")
+            return
+        destino = st.selectbox(
+            "Matéria de destino", list(opcoes), index=None,
+            placeholder="Selecione uma matéria", key=f"destino_transferencia_{origem}",
+            format_func=lambda i: f"{opcoes[i]} (ID {i})",
+        )
+        if destino is None:
+            return
+        nomes[destino] = opcoes[destino]
+        st.write(f"Transferir todos os vínculos para “{nomes[destino]}” e excluir “{nome}”?")
+        acao = "Transferir e excluir matéria"
+    else:
+        st.warning(f"Excluir “{nome}”? Não há tarefas nem planejamentos vinculados.")
+
+    iniciais = st.session_state.get("cadastros_exclusao") or {}
+    identidades = {i: cadastros[i] for i in nomes}
+    if any(iniciais.get(i) != cadastro for i, cadastro in identidades.items()):
+        st.warning("As matérias mudaram. Cancele e revise antes de confirmar.")
+        return
+
+    # O callback recebe exatamente a prévia exibida antes do clique.
+    st.button(acao, key=f"confirmar_exclusao_{origem}", type="primary",
+              on_click=_confirmar_exclusao, args=(origem, destino, (nomes, vinculos, identidades)))
+
+
+def _confirmar_exclusao(origem, destino, previa):
+    try:
+        if destino is None:
+            if not excluir_materia(origem, previa=previa):
+                raise ValueError("Exclusão bloqueada. Verifique os vínculos da matéria.")
+            verificar, registro = verificar_materia_excluida, origem
+        else:
+            registro = transferir_vinculos_e_excluir_materia(origem, destino, previa=previa)
+            verificar = verificar_transferencia_materia
+    except ValueError as erro:
+        _selecionar_exclusao(None)
+        st.session_state["aviso_exclusao_materia"] = str(erro)
+        return
+    except (sqlite3.Error, RuntimeError):
+        st.session_state["aviso_exclusao_materia"] = (
+            "Não foi possível concluir a exclusão. Nenhuma alteração foi salva. Tente novamente."
+        )
+        return
+
+    _selecionar_exclusao(None)
+    nomes, vinculos, _ = previa
+    mensagem = f"Matéria “{nomes[origem]}” excluída."
+    if destino is not None:
+        mensagem += (f" Transferência para “{nomes[destino]}” concluída com "
+                     f"{len(vinculos[0])} tarefa(s) e {len(vinculos[1])} planejamento(s).")
+    try:
+        confirmado = verificar(registro).get("status") == "confirmado"
+    except Exception:
+        # O commit já ocorreu. Uma falha do Guardian não desfaz a exclusão.
+        confirmado = False
+    if confirmado:
+        st.session_state["mensagem_guardian"] = mensagem + " Guardian confirmou."
+    else:
+        st.session_state["aviso_exclusao_materia"] = (
+            mensagem + " O Guardian não conseguiu confirmar a operação."
+        )

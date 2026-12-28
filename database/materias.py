@@ -1,6 +1,79 @@
+from contextlib import closing
+from pathlib import Path
 import sqlite3
+from tempfile import NamedTemporaryFile
 
 from database.conexao import conectar
+
+
+def _backup(conexao):
+    # Uma segunda conexão lê a versão confirmada enquanto BEGIN IMMEDIATE
+    # impede gravações concorrentes. Inclui alterações já confirmadas no WAL.
+    caminho = Path(conexao.execute("PRAGMA database_list").fetchone()[2])
+    if not caminho.is_file():
+        raise RuntimeError("Não foi possível localizar o banco para backup.")
+    with NamedTemporaryFile(dir=caminho.parent, prefix=caminho.stem + "-pre-qa01-",
+                            suffix=".db", delete=False) as arquivo:
+        destino = Path(arquivo.name)
+    with closing(sqlite3.connect(caminho.as_uri() + "?mode=ro", uri=True)) as origem, \
+            closing(sqlite3.connect(destino)) as copia:
+        origem.backup(copia)
+        if copia.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise RuntimeError("Falha na validação do backup.")
+    return destino
+
+
+def migrar_identidades(conexao):
+    """Recebe uma conexão sem transação ativa. Retorna o backup na primeira migração."""
+    def instalada():
+        return conexao.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='materia_cadastros'"
+        ).fetchone()
+
+    if instalada():
+        return None
+    with conexao:
+        conexao.execute("BEGIN IMMEDIATE")
+        if instalada():
+            return None
+        backup = _backup(conexao)
+        # A sequência interna nunca reutiliza um cadastro confirmado, mesmo
+        # quando o INTEGER PRIMARY KEY público volta a ser usado.
+        conexao.execute("""
+            CREATE TABLE materia_cadastros (
+                cadastro INTEGER PRIMARY KEY AUTOINCREMENT,
+                materia_id INTEGER NOT NULL UNIQUE REFERENCES materias(id) ON DELETE CASCADE
+            )
+        """)
+        conexao.execute("INSERT INTO materia_cadastros(materia_id) SELECT id FROM materias")
+        conexao.execute("""
+            CREATE TRIGGER materia_novo_cadastro AFTER INSERT ON materias
+            BEGIN
+                INSERT INTO materia_cadastros(materia_id) VALUES (NEW.id);
+            END
+        """)
+        conexao.execute("""
+            CREATE TRIGGER materia_fim_cadastro AFTER DELETE ON materias
+            BEGIN
+                DELETE FROM materia_cadastros WHERE materia_id = OLD.id;
+            END
+        """)
+        if conexao.execute("PRAGMA foreign_key_check").fetchone():
+            raise RuntimeError("Há vínculos inválidos. Migração cancelada.")
+    return backup
+
+
+def listar_para_exclusao():
+    with closing(conectar()) as conexao:
+        migrar_identidades(conexao)
+        linhas = conexao.execute("""
+            SELECT m.id, m.nome, m.prioridade, c.cadastro
+            FROM materias m LEFT JOIN materia_cadastros c ON c.materia_id = m.id
+            ORDER BY m.id
+        """).fetchall()
+        if any(cadastro is None for _, _, _, cadastro in linhas):
+            raise RuntimeError("Cadastro sem identidade.")
+        return [linha[:3] for linha in linhas], {r[0]: r[3] for r in linhas}
 
 
 def listar_materias():
@@ -27,6 +100,7 @@ def cadastrar_materia(nome, prioridade):
     conexao = conectar()
 
     try:
+        migrar_identidades(conexao)
         cursor = conexao.cursor()
 
         cursor.execute("""
@@ -72,105 +146,98 @@ def atualizar_materia(id, nome, prioridade):
     finally:
         conexao.close()
 
-def excluir_materia(id):
 
-    conexao = conectar()
+def _validar_id(valor):
+    if type(valor) is not int or not 0 < valor <= 2**63 - 1:
+        raise ValueError("Selecione uma matéria válida.")
 
-    try:
-        cursor = conexao.cursor()
 
-        # Evita excluir uma matéria que ainda é usada por tarefas.
-        cursor.execute("""
-            SELECT COUNT(*)
-            FROM tarefas
-            WHERE materia_id = ?;
-        """, (id,))
-        if cursor.fetchone()[0] > 0:
-            return False
+def _vinculos(conexao, materia_id):
+    tarefas = tuple(r[0] for r in conexao.execute(
+        "SELECT id FROM tarefas WHERE materia_id = ? ORDER BY id", (materia_id,)
+    ))
+    planos = ()
+    # Bancos anteriores ao calendário podem não ter essa tabela.
+    if conexao.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='planejamentos'"
+    ).fetchone():
+        planos = tuple(r[0] for r in conexao.execute(
+            "SELECT id FROM planejamentos WHERE materia_id = ? ORDER BY id", (materia_id,)
+        ))
+    return tarefas, planos
 
-        try:
-            cursor.execute("""
-                DELETE FROM materias
-                WHERE id = ?;
-            """, (id,))
-            conexao.commit()
-            return cursor.rowcount > 0
-        except sqlite3.IntegrityError:
-            # Proteção adicional para qualquer outra referência com FK restritiva.
-            conexao.rollback()
-            return False
 
-    finally:
-        conexao.close()
+def consultar_vinculos_materia(materia_id):
+    _validar_id(materia_id)
+    with closing(conectar()) as conexao, conexao:
+        conexao.execute("BEGIN")
+        return _vinculos(conexao, materia_id)
+
 
 def contar_tarefas_materia(materia_id):
-    """Retorna quantas tarefas ainda dependem da matéria."""
-    conexao = conectar()
-
-    try:
-        cursor = conexao.cursor()
-        cursor.execute("""
-            SELECT COUNT(*)
-            FROM tarefas
-            WHERE materia_id = ?;
-        """, (materia_id,))
-        resultado = cursor.fetchone()
-        return resultado[0] if resultado else 0
-    finally:
-        conexao.close()
+    return len(consultar_vinculos_materia(materia_id)[0])
 
 
-# SIP_TRANSFERENCIA_MATERIAS_V1
-def transferir_vinculos_e_excluir_materia(origem_id, destino_id):
-    """Transfere tarefas e planejamentos e remove a origem numa única transação."""
-    if (not isinstance(origem_id, int) or isinstance(origem_id, bool)
-            or not isinstance(destino_id, int) or isinstance(destino_id, bool)
-            or origem_id <= 0 or destino_id <= 0 or origem_id == destino_id):
-        raise ValueError("Escolha duas matérias diferentes e válidas.")
+def _excluir(origem_id, destino_id, previa):
+    _validar_id(origem_id)
+    if destino_id is not None:
+        _validar_id(destino_id)
+        if origem_id == destino_id:
+            raise ValueError("Escolha uma matéria diferente para receber os vínculos.")
 
-    conexao = conectar()
-    try:
+    # O contexto SQLite confirma ao sair ou desfaz tudo em caso de erro.
+    with closing(conectar()) as conexao, conexao:
         conexao.execute("BEGIN IMMEDIATE")
-        presentes = {linha[0] for linha in conexao.execute(
-            "SELECT id FROM materias WHERE id IN (?, ?)", (origem_id, destino_id)
-        )}
-        if origem_id not in presentes or destino_id not in presentes:
+        nomes = dict(conexao.execute(
+            "SELECT id, nome FROM materias WHERE id IN (?, ?)", (origem_id, destino_id)
+        ))
+        if origem_id not in nomes or (destino_id is not None and destino_id not in nomes):
+            if destino_id is None and previa is None:
+                return False
             raise ValueError("A matéria de origem ou destino não existe mais.")
 
-        tarefas_ids = [r[0] for r in conexao.execute(
-            "SELECT id FROM tarefas WHERE materia_id = ?", (origem_id,)
-        )]
-        existe_planejamento = conexao.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='planejamentos'"
-        ).fetchone() is not None
-        planejamento_ids = ([r[0] for r in conexao.execute(
-            "SELECT id FROM planejamentos WHERE materia_id = ?", (origem_id,)
-        )] if existe_planejamento else [])
+        tarefas, planos = _vinculos(conexao, origem_id)
+        if previa is not None:
+            cadastros = dict(conexao.execute("""
+                SELECT materia_id, cadastro FROM materia_cadastros
+                WHERE materia_id IN (?, ?)
+            """, (origem_id, destino_id)))
+            if cadastros.keys() != nomes.keys() or previa != (nomes, (tarefas, planos), cadastros):
+                raise ValueError("As matérias ou os vínculos mudaram. Revise antes de confirmar.")
 
-        conexao.execute(
-            "UPDATE tarefas SET materia_id = ? WHERE materia_id = ?",
-            (destino_id, origem_id),
-        )
-        if existe_planejamento:
-            conexao.execute(
-                "UPDATE planejamentos SET materia_id = ? WHERE materia_id = ?",
-                (destino_id, origem_id),
-            )
-        exclusao = conexao.execute(
-            "DELETE FROM materias WHERE id = ?", (origem_id,)
-        )
+        if destino_id is None and (tarefas or planos):
+            return False
+
+        for tabela, ids in (("tarefas", tarefas), ("planejamentos", planos)):
+            if ids:
+                atualizacao = conexao.execute(
+                    f"UPDATE {tabela} SET materia_id = ? WHERE materia_id = ?",
+                    (destino_id, origem_id),
+                )
+                if atualizacao.rowcount != len(ids):
+                    raise RuntimeError("A transferência ficou incompleta.")
+
+        exclusao = conexao.execute("DELETE FROM materias WHERE id = ?", (origem_id,))
         if exclusao.rowcount != 1:
             raise RuntimeError("Não foi possível excluir a matéria de origem.")
-        conexao.commit()
+        if destino_id is None:
+            return True
         return {
             "origem_id": origem_id, "destino_id": destino_id,
-            "tarefas_ids": tarefas_ids,
-            "planejamento_ids": planejamento_ids,
-            "tarefas_transferidas": len(tarefas_ids),
-            "planejamentos_transferidos": len(planejamento_ids),
+            "tarefas_ids": list(tarefas),
+            "planejamento_ids": list(planos),
+            "tarefas_transferidas": len(tarefas),
+            "planejamentos_transferidos": len(planos),
         }
-    except Exception:
-        conexao.rollback()
-        raise
-    finally:
-        conexao.close()
+
+
+def excluir_materia(id, *, previa=None):
+    try:
+        return _excluir(id, None, previa)
+    except sqlite3.IntegrityError:
+        return False
+
+
+def transferir_vinculos_e_excluir_materia(origem_id, destino_id, *, previa=None):
+    _validar_id(destino_id)
+    return _excluir(origem_id, destino_id, previa)
