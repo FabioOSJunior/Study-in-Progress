@@ -26,9 +26,15 @@ def _backup(conexao):
 def migrar_identidades(conexao):
     """Recebe uma conexão sem transação ativa. Retorna o backup na primeira migração."""
     def instalada():
-        return conexao.execute(
+        existe = conexao.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='materia_cadastros'"
         ).fetchone()
+        if existe and conexao.execute("""
+            SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='materias'
+            AND name IN ('materia_novo_cadastro', 'materia_fim_cadastro')
+        """).fetchone()[0] != 2:
+            raise RuntimeError("Gatilhos de identidade incompletos. Revise o banco antes de continuar.")
+        return existe
 
     if instalada():
         return None
@@ -204,6 +210,14 @@ def _excluir(origem_id, destino_id, previa):
             """, (origem_id, destino_id)))
             if cadastros.keys() != nomes.keys() or previa != (nomes, (tarefas, planos), cadastros):
                 raise ValueError("As matérias ou os vínculos mudaram. Revise antes de confirmar.")
+
+        if conexao.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessoes_estudo'"
+        ).fetchone() and conexao.execute(
+            "SELECT 1 FROM sessoes_estudo WHERE materia_id=? AND fim IS NULL LIMIT 1",
+            (origem_id,),
+        ).fetchone():
+            raise ValueError("Há sessão sem término. Finalize a sessão ou revise o registro isolado.")
 
         if destino_id is None and (tarefas or planos):
             return False

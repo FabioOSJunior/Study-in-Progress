@@ -1,5 +1,36 @@
 
+from contextlib import closing
+import sqlite3
+
 from database.conexao import conectar
+
+
+def verificar_sessao(acao, sessao_id, versao, materia_id=None):
+    """Confere a versão e o estado persistidos em uma conexão independente."""
+    estados = {
+        "Iniciar": (False, True, 0),
+        "Pausar": (False, False, 0),
+        "Continuar": (False, True, 0),
+        "Finalizar": (True, False, 0),
+        "Isolar": (False, None, 1),
+        "Isolar histórico": (True, None, 1),
+    }
+    fim, ativa, isolada = estados[acao]
+    resultado = {"operacao": acao, "registro_id": sessao_id, "status": "nao_confirmado"}
+    try:
+        with closing(conectar()) as db:
+            linha = db.execute("""
+                SELECT fim IS NOT NULL, retomada IS NOT NULL, isolada, materia_id
+                FROM sessoes_estudo WHERE id=? AND versao=?
+            """, (sessao_id, versao)).fetchone()
+    except sqlite3.Error:
+        resultado["status"] = "erro"
+        return resultado
+    if (linha and linha[0] == fim and linha[2] == isolada
+            and (ativa is None or linha[1] == ativa)
+            and (materia_id is None or linha[3] == materia_id)):
+        resultado["status"] = "confirmado"
+    return resultado
 
 
 # ==========================================

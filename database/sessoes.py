@@ -5,8 +5,7 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 
 from database.conexao import conectar
-from database import materias
-from database.identidades_sessoes import migrar_identidades
+from database.materias import migrar_identidades
 
 
 def agora():
@@ -32,8 +31,7 @@ def instante_seguro():
 
 def opcoes():
     with closing(conectar()) as db:
-        migrar = getattr(materias, "migrar_identidades", migrar_identidades)
-        migrar(db)
+        migrar_identidades(db)
         return db.execute("""
             SELECT m.id, c.cadastro, m.nome FROM materias m
             JOIN materia_cadastros c ON c.materia_id = m.id ORDER BY m.id
@@ -160,6 +158,7 @@ def iniciar(materia_id, cadastro):
         """, (instante, instante, materia_id, cadastro))
         if not insercao.rowcount:
             raise ValueError("A matéria selecionada deixou de existir. Selecione novamente.")
+        return insercao.lastrowid
 
 
 def decorrido(sessao):

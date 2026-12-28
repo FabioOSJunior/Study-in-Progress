@@ -1,9 +1,8 @@
 # Sessões v4.0 e identidades v3.2
 
 O contrato segue o commit `0247220`. Antes da primeira seleção, chamar
-`database.materias.migrar_identidades(conexao)` sem transação ativa. Enquanto
-essa função não existir na branch, `database/identidades_sessoes.py` fornece
-a mesma migração. A primeira execução cria uma cópia SQLite verificada
+`database.materias.migrar_identidades(conexao)` sem transação ativa.
+A primeira execução cria uma cópia SQLite verificada
 ao lado do banco (`*-pre-qa01-*.db`). Reserve espaço, proteja a cópia e
 encerre outros gravadores antes de atualizar. A cópia precede a migração
 de identidades e pode já conter as tabelas de sessões.
@@ -16,11 +15,10 @@ sessões Streamlit para invalidar seleções antigas. A tela chama `opcoes()`
 antes de `iniciar(materia_id, cadastro)`. A confirmação usa o par exibido
 e a gravação exige que ambos coincidam na mesma transação.
 
-Após integrar a v3.2, remover a cópia de compatibilidade e importar a função
-oficial diretamente. Validar as duas ordens de migração em cópias temporárias,
-a manutenção dos números de cadastro e as suítes de transferência e sessões.
-As sessões abertas e isoladas mantêm a referência à matéria e podem impedir
-exclusão ou transferência com exclusão. Revisar esse fluxo na integração.
+A exclusão e a transferência com exclusão verificam, na mesma transação,
+se há sessões sem término, inclusive isoladas. Nesse caso a operação é
+bloqueada. Sessões concluídas conservam o nome histórico após a exclusão.
+O Guardian confere a versão e o estado após cada operação da tela de sessões.
 
 ## Integridade temporal
 

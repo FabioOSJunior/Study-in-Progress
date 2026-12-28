@@ -4,6 +4,16 @@ import sqlite3
 import streamlit as st
 
 from database import sessoes
+from guardian.operacoes import verificar_sessao
+
+
+def conferir(acao, identificador, versao, materia_id=None):
+    resultado = verificar_sessao(acao, identificador, versao, materia_id)
+    if resultado["status"] != "confirmado":
+        st.session_state.aviso_guardian_sessao = (
+            f"O Guardian não confirmou a operação {acao} na sessão {identificador}. "
+            "Confira o estado antes de repetir."
+        )
 
 
 def tempo(ms):
@@ -32,7 +42,8 @@ def relogio(sessao):
 def confirmar(materia_id, cadastro):
     # Argumentos da renderização anterior ao clique, nunca da lista recarregada.
     try:
-        sessoes.iniciar(materia_id, cadastro)
+        identificador = sessoes.iniciar(materia_id, cadastro)
+        conferir("Iniciar", identificador, 0, materia_id)
     except ValueError as erro:
         st.session_state.aviso_inicio = str(erro)
     except sqlite3.Error:
@@ -66,6 +77,7 @@ def cronometro():
                  "para revisão, sem contabilizar esta sessão.")
         if st.button("Isolar sessão inválida", key=f"isolar_{atual['id']}_{atual['versao']}"):
             sessoes.isolar(atual["id"], atual["versao"])
+            conferir("Isolar", atual["id"], atual["versao"] + 1)
             st.rerun()
         return
     if atual["retomada"] is None:
@@ -82,6 +94,7 @@ def cronometro():
                 escolhido = comando
     if escolhido:
         sessoes.alterar(atual["id"], atual["versao"], escolhido)
+        conferir(escolhido, atual["id"], atual["versao"] + 1)
         st.rerun()
 
 
@@ -96,6 +109,7 @@ def revisar_historico():
                                      key=f"historico_{identificador}_{versao}_{fim}"):
             try:
                 sessoes.isolar_historico(identificador, versao, fim)
+                conferir("Isolar histórico", identificador, versao + 1)
             except ValueError as erro:
                 st.warning(str(erro))
             else:
@@ -104,6 +118,8 @@ def revisar_historico():
 
 def exibir_sessoes():
     st.title("Sessões de estudo")
+    if aviso := st.session_state.pop("aviso_guardian_sessao", None):
+        st.warning(aviso)
     try:
         sessoes.preparar()
         with st.container(border=True):
