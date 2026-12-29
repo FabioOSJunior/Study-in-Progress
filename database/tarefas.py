@@ -1,18 +1,24 @@
+from contextlib import closing
+
 from database.conexao import conectar
+from database.materias import validar_identidades
 
 
-def cadastrar_tarefa(materia_id, titulo, descricao, prazo):
+def cadastrar_tarefa(materia_id, titulo, descricao, prazo, *, token_esperado=None):
+    with closing(conectar()) as conexao, conexao:
+        if token_esperado is not None:
+            conexao.execute("BEGIN IMMEDIATE")
+            validar_identidades(conexao)
+            if not conexao.execute("""
+                SELECT 1 FROM materia_geracoes
+                WHERE materia_id = ? AND ativa = 1 AND token = ?
+            """, (materia_id, token_esperado)).fetchone():
+                return False
 
-    conexao = conectar()
-    cursor = conexao.cursor()
-
-    cursor.execute("""
-        INSERT INTO tarefas (materia_id, titulo, descricao, prazo)
-        VALUES (?, ?, ?, ?)
-    """, (materia_id, titulo, descricao, prazo))
-
-    conexao.commit()
-    conexao.close()
+        conexao.execute("""
+            INSERT INTO tarefas (materia_id, titulo, descricao, prazo)
+            VALUES (?, ?, ?, ?)
+        """, (materia_id, titulo, descricao, prazo))
 
     return True
 

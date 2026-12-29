@@ -3,9 +3,10 @@ from contextlib import closing
 import sqlite3
 
 from database.conexao import conectar
+from database.sessoes import trechos_coerentes
 
 
-def verificar_sessao(acao, sessao_id, versao, materia_id=None):
+def verificar_sessao(acao, sessao_id, versao, materia_id=None, esperado=None):
     """Confere a versão e o estado persistidos em uma conexão independente."""
     estados = {
         "Iniciar": (False, True, 0),
@@ -19,17 +20,30 @@ def verificar_sessao(acao, sessao_id, versao, materia_id=None):
     resultado = {"operacao": acao, "registro_id": sessao_id, "status": "nao_confirmado"}
     try:
         with closing(conectar()) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
             linha = db.execute("""
-                SELECT fim IS NOT NULL, retomada IS NOT NULL, isolada, materia_id
+                SELECT *
                 FROM sessoes_estudo WHERE id=? AND versao=?
             """, (sessao_id, versao)).fetchone()
+            if (not linha or (linha["fim"] is not None) != fim
+                    or linha["isolada"] != isolada
+                    or (ativa is not None and (linha["retomada"] is not None) != ativa)
+                    or (materia_id is not None and linha["materia_id"] != materia_id)):
+                return resultado
+            if (type(versao) is not int
+                    or (acao == "Iniciar" and (versao != 0 or linha["retomada"] != linha["inicio"]))
+                    or (acao == "Continuar" and (versao < 2 or versao % 2))
+                    or (acao == "Pausar" and versao % 2 != 1)
+                    or (acao == "Finalizar" and versao < 1)
+                    or (esperado is not None and dict(linha) != esperado)
+                    or not trechos_coerentes(db, linha)):
+                resultado["motivo"] = "Trechos ou duração incompatíveis com a sessão."
+                return resultado
+            resultado["status"] = "confirmado"
     except sqlite3.Error:
         resultado["status"] = "erro"
         return resultado
-    if (linha and linha[0] == fim and linha[2] == isolada
-            and (ativa is None or linha[1] == ativa)
-            and (materia_id is None or linha[3] == materia_id)):
-        resultado["status"] = "confirmado"
     return resultado
 
 

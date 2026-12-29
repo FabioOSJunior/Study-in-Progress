@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 
 from database.conexao import conectar
-from database.materias import migrar_identidades
+from database.materias import identidades, migrar_identidades, validar_identidades
 
 
 def agora():
@@ -29,13 +29,68 @@ def instante_seguro():
     return ms
 
 
-def opcoes():
+def trechos_coerentes(db, sessao):
+    inicio, fim, retomada = sessao["inicio"], sessao["fim"], sessao["retomada"]
+    duracao, versao, isolada = sessao["duracao"], sessao["versao"], sessao["isolada"]
+    if type(duracao) is not int or duracao < 0 or type(versao) is not int:
+        return False
+    # O isolamento registra justamente uma data inválida. Nesse caso só
+    # confirmamos o isolamento, sem reabilitar o registro nos indicadores.
+    if not valido(inicio) and not isolada:
+        return False
+    limite = fim if fim is not None else retomada
+    if limite is not None and not valido(limite) and not isolada:
+        return False
+    if valido(limite) and valido(inicio) and limite < inicio:
+        return False
+    total = quantidade = 0
+    anterior = inicio
+    for a, b in db.execute("""
+        SELECT inicio, fim FROM trechos_estudo WHERE sessao_id=?
+        ORDER BY inicio, fim
+    """, (sessao["id"],)):
+        if (not valido(a) or not valido(b) or b < a or not valido(anterior)
+                or a < anterior or (not quantidade and a != inicio)
+                or (valido(limite) and b > limite)):
+            return False
+        total += b - a
+        quantidade += 1
+        anterior = b
+    # Pausar e finalizar em atividade fecham um trecho. Retomar e
+    # finalizar em pausa não criam trecho. Isolar só incrementa a versão.
+    passos = versao - isolada
+    if passos < 0 or quantidade != (passos + 1) // 2 or total != duracao:
+        return False
+    if not isolada:
+        if fim is None:
+            if (retomada is None) != bool(passos % 2) or (not passos and retomada != inicio):
+                return False
+        elif not passos or retomada is not None:
+            return False
+    # Em versão ímpar a finalização fechou o próprio trecho ativo.
+    # Em versão par pode haver uma pausa até o término registrado.
+    if valido(fim) and passos % 2 and anterior != fim:
+        return False
+    return not db.execute("""
+        SELECT 1 FROM trechos_estudo t JOIN trechos_estudo outro
+          ON outro.sessao_id <> t.sessao_id
+         AND outro.inicio < t.fim AND outro.fim > t.inicio
+        WHERE t.sessao_id=? AND t.inicio < t.fim AND outro.inicio < outro.fim
+        LIMIT 1
+    """, (sessao["id"],)).fetchone()
+
+
+def opcoes(*, incluir_esquema=False):
     with closing(conectar()) as db:
         migrar_identidades(db)
-        return db.execute("""
+        db.execute("BEGIN")
+        validar_identidades(db)
+        linhas = db.execute("""
             SELECT m.id, c.cadastro, m.nome FROM materias m
             JOIN materia_cadastros c ON c.materia_id = m.id ORDER BY m.id
         """).fetchall()
+        ids = identidades(db, ((i, c) for i, c, _ in linhas), incluir_esquema)
+        return [(i, ids[i], nome) for i, _, nome in linhas]
 
 
 @contextmanager
@@ -132,9 +187,32 @@ def terminos_invalidos():
         """).fetchall()
 
 
+def _registro(db, ident):
+    linha = db.execute("SELECT * FROM sessoes_estudo WHERE id=?", (ident,)).fetchone()
+    return dict(linha) if linha else None
+
+
+def _intervalos(db, ident):
+    return [tuple(r) for r in db.execute(
+        "SELECT inicio,fim FROM trechos_estudo WHERE sessao_id=? ORDER BY inicio,fim", (ident,)
+    )]
+
+
+def _validar_escrita(db, esperado, intervalos, alteracoes):
+    # Cada operação abre uma conexão nova. Mudanças indiretas de gatilhos
+    # contam em total_changes, inclusive em linhas de outras sessões.
+    ident = esperado["id"]
+    if (db.total_changes != alteracoes or _registro(db, ident) != esperado
+            or _intervalos(db, ident) != intervalos
+            or (not esperado["isolada"] and not trechos_coerentes(db, esperado))):
+        raise sqlite3.IntegrityError("Gravação divergente. Operação revertida.")
+
+
 def isolar_historico(sessao_id, versao, fim):
     with transacao() as db:
         db.create_function("valido", 1, valido)
+        anterior = _registro(db, sessao_id)
+        intervalos = _intervalos(db, sessao_id)
         alteracao = db.execute("""
             UPDATE sessoes_estudo SET isolada=1, versao=versao+1
             WHERE id=? AND versao=? AND fim=? AND fim IS NOT NULL
@@ -142,22 +220,33 @@ def isolar_historico(sessao_id, versao, fim):
         """, (sessao_id, versao, fim))
         if not alteracao.rowcount:
             raise ValueError("Registro histórico alterado ou válido. Revise a seleção.")
+        _validar_escrita(db, dict(anterior, isolada=1, versao=versao+1), intervalos, 1)
 
 
 def iniciar(materia_id, cadastro):
     with transacao() as db:
+        validar_identidades(db)
+        materia = db.execute("""
+            SELECT m.nome, c.cadastro FROM materias m JOIN materia_cadastros c
+            ON c.materia_id=m.id WHERE m.id=?
+        """, (materia_id,)).fetchone()
+        if not materia or identidades(
+            db, [(materia_id, materia["cadastro"])], isinstance(cadastro, tuple)
+        )[materia_id] != cadastro:
+            raise ValueError("A matéria selecionada deixou de existir. Selecione novamente.")
         if db.execute("SELECT 1 FROM sessoes_estudo WHERE fim IS NULL AND isolada=0").fetchone():
             raise ValueError("Já existe uma sessão aberta.")
         instante = instante_seguro()
         _conferir_anterior(db, instante)
         insercao = db.execute("""
             INSERT INTO sessoes_estudo(materia_id, nome, inicio, retomada)
-            SELECT m.id, m.nome, ?, ? FROM materias m
-            JOIN materia_cadastros c ON c.materia_id=m.id
-            WHERE m.id=? AND c.cadastro=?
-        """, (instante, instante, materia_id, cadastro))
+            VALUES (?, ?, ?, ?)
+        """, (materia_id, materia["nome"], instante, instante))
         if not insercao.rowcount:
-            raise ValueError("A matéria selecionada deixou de existir. Selecione novamente.")
+            raise sqlite3.IntegrityError("Início não gravado.")
+        _validar_escrita(db, dict(id=insercao.lastrowid, materia_id=materia_id,
+                                  nome=materia["nome"], inicio=instante, fim=None,
+                                  duracao=0, retomada=instante, versao=0, isolada=0), [], 1)
         return insercao.lastrowid
 
 
@@ -182,7 +271,10 @@ def isolar(sessao_id, versao):
         atual = _aberta(db)
         if not atual or atual["id"] != sessao_id or atual["versao"] != versao or not invalida(atual):
             raise ValueError("Sessão alterada ou válida. Atualize a página.")
+        esperado = dict(_registro(db, sessao_id), isolada=1, versao=versao+1)
+        intervalos = _intervalos(db, sessao_id)
         db.execute("UPDATE sessoes_estudo SET isolada=1, versao=versao+1 WHERE id=?", (sessao_id,))
+        _validar_escrita(db, esperado, intervalos, 1)
 
 
 def alterar(sessao_id, versao, acao):
@@ -194,16 +286,17 @@ def alterar(sessao_id, versao, acao):
         if acao not in ("Finalizar", "Continuar" if inicio is None else "Pausar"):
             raise ValueError("Ação inválida para o estado da sessão.")
         instante = instante_seguro()
-        ultimo = db.execute(
-            "SELECT MAX(fim) FROM trechos_estudo WHERE sessao_id = ?", (sessao_id,)
-        ).fetchone()[0]
-        if invalida(atual) or (ultimo is not None and not valido(ultimo)):
-            raise ValueError("Sessão com data inválida. Verifique os registros.")
+        if invalida(atual) or not trechos_coerentes(db, atual):
+            raise ValueError("Sessão já inconsistente antes da operação. Preserve os dados para revisão.")
+        intervalos = _intervalos(db, sessao_id)
+        ultimo = intervalos[-1][1] if intervalos else 0
         _conferir_anterior(db, atual["inicio"])
         if instante < max(atual["inicio"], inicio or 0, ultimo or 0):
             raise ValueError("Confira o relógio do sistema antes de continuar.")
         duracao = atual["duracao"]
+        esperado = _registro(db, sessao_id)
         if inicio is not None:
+            intervalos.append((inicio, instante))
             db.execute("INSERT INTO trechos_estudo VALUES (?, ?, ?)",
                        (sessao_id, inicio, instante))
             duracao += instante - inicio
@@ -212,6 +305,11 @@ def alterar(sessao_id, versao, acao):
                 versao = versao + 1 WHERE id = ?
         """, (duracao, instante if acao == "Continuar" else None,
               instante if acao == "Finalizar" else None, sessao_id))
+        esperado.update(duracao=duracao, versao=versao+1,
+                        retomada=instante if acao == "Continuar" else None,
+                        fim=instante if acao == "Finalizar" else None)
+        _validar_escrita(db, esperado, intervalos, 1 + int(inicio is not None))
+        return esperado
 
 
 def isoladas(apenas_abertas=False):

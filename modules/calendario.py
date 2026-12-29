@@ -286,29 +286,30 @@ def exibir_adicao(dia, materias):
         materia_id = None
     revisao = st.session_state.get("sip_form_revision", 0)
     prefixo = f"sip_add_{dia.isoformat()}_{revisao}"
-    duracoes = [15, 30, 45, 60, 90, 120, 150, 180]
 
     with st.form(f"{prefixo}_form", enter_to_submit=False):
-        titulo = st.text_input("Nome da atividade", value=draft.get("titulo", ""),
+        campo, vinculo, nova = st.columns([2, 1.5, 1], vertical_alignment="bottom")
+        titulo = campo.text_input("Título do planejamento", value=draft.get("titulo", ""),
                                key=f"{prefixo}_title")
-        materia = st.selectbox(
-            "Matéria", opcoes, index=opcoes.index(materia_id),
+        materia = vinculo.selectbox(
+            "Matéria (opcional)", opcoes, index=opcoes.index(materia_id),
             format_func=lambda ident: nomes.get(ident, "Sem matéria"),
             key=f"{prefixo}_subject",
         )
-        adicionar = st.form_submit_button("＋ Adicionar matéria", use_container_width=True)
-        data_atividade = st.date_input("Data", value=draft.get("data", dia), format="DD/MM/YYYY",
+        with nova:
+            adicionar = st.form_submit_button("＋ Adicionar matéria", use_container_width=True)
+        data, c1, c2 = st.columns(3)
+        data_atividade = data.date_input("Data", value=draft.get("data", dia), format="DD/MM/YYYY",
                                        key=f"{prefixo}_date")
-        c1, c2 = st.columns(2)
         with c1:
             horario = st.time_input("Início", value=draft.get("horario", time(8)),
                                     key=f"{prefixo}_time")
         with c2:
-            duracao = st.selectbox("Duração", duracoes, index=duracoes.index(draft.get("duracao", 60)),
-                                   format_func=horas, key=f"{prefixo}_duration")
+            duracao = st.number_input("Duração (min)", min_value=1, max_value=1440,
+                                       value=draft.get("duracao", 60), key=f"{prefixo}_duration")
         descricao = st.text_area("Descrição (opcional)", value=draft.get("descricao", ""),
                                  height=90, key=f"{prefixo}_description")
-        salvar = st.form_submit_button("Salvar atividade", type="primary", use_container_width=True)
+        salvar = st.form_submit_button("Salvar planejamento", type="primary")
 
         if adicionar:
             abrir_cadastro_materia("add", {
@@ -317,7 +318,7 @@ def exibir_adicao(dia, materias):
             })
         elif salvar:
             if not titulo.strip():
-                st.warning("Informe o nome da atividade.")
+                st.warning("Informe o título do planejamento.")
             else:
                 try:
                     dados = dict(
@@ -332,9 +333,13 @@ def exibir_adicao(dia, materias):
                 else:
                     selecionar_dia(data_atividade)
                     st.session_state["sip_form_revision"] = revisao + 1
-                    st.session_state["sip_agenda_notice"] = aviso_planejamento(
-                        "Atividade adicionada.", verificar_planejamento_cadastrado(ident, **dados)
-                    )
+                    st.session_state.pop("sip_cadastro", None)
+                    try:
+                        resultado = verificar_planejamento_cadastrado(ident, **dados)
+                        aviso = aviso_planejamento("Planejamento salvo.", resultado)
+                    except Exception:
+                        aviso = ("warning", "Falha na verificação. Confira a agenda antes de repetir.")
+                    st.session_state["sip_agenda_notice"] = aviso
                     st.rerun()
 
 
@@ -351,7 +356,7 @@ def exibir_agenda(dia, atividades, materias):
         if not atividades:
             st.html(
                 '<div class="sip-empty"><strong>Seu dia está livre.</strong>'
-                '<span>Adicione uma sessão de estudos abaixo.</span></div>')
+                '<span>Use + Planejar estudo para organizar seu dia.</span></div>')
         for atividade in atividades:
             ident, titulo, _, materia, _, horario, duracao, descricao = atividade
             try:
@@ -414,9 +419,3 @@ def exibir_agenda(dia, atividades, materias):
                 if nao.button("Cancelar", key=f"sip_cancel_{ident}", use_container_width=True):
                     st.session_state.pop("sip_delete_id", None)
                     st.rerun()
-
-        manter_aberto = bool(st.session_state.get("sip_add_draft")) or (
-            st.session_state.get("sip_quick_subject_context") == "add"
-        )
-        with st.expander("＋ Adicionar atividade", expanded=manter_aberto):
-            exibir_adicao(dia, materias)

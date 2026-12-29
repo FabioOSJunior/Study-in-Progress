@@ -7,11 +7,12 @@ from database import sessoes
 from guardian.operacoes import verificar_sessao
 
 
-def conferir(acao, identificador, versao, materia_id=None):
-    resultado = verificar_sessao(acao, identificador, versao, materia_id)
+def conferir(acao, identificador, versao, materia_id=None, esperado=None):
+    resultado = verificar_sessao(acao, identificador, versao, materia_id, esperado)
     if resultado["status"] != "confirmado":
         st.session_state.aviso_guardian_sessao = (
-            f"O Guardian não confirmou a operação {acao} na sessão {identificador}. "
+            f"Gravação realizada. O Guardian não confirmou a operação {acao} na sessão {identificador}. "
+            f"{resultado.get('motivo', 'Validação inconclusiva.')} "
             "Confira o estado antes de repetir."
         )
 
@@ -29,12 +30,12 @@ def data(ms):
 
 
 @st.fragment(run_every=1)
-def relogio(sessao):
+def relogio(sessao, rotulo="Em estudo"):
     atual = sessoes.aberta()
     if atual != sessao:
         st.rerun()
     try:
-        st.metric("Em estudo", tempo(sessoes.decorrido(atual)))
+        st.metric(rotulo, tempo(sessoes.decorrido(atual)))
     except ValueError as erro:
         st.warning(str(erro))
 
@@ -46,7 +47,7 @@ def confirmar(materia_id, cadastro):
         conferir("Iniciar", identificador, 0, materia_id)
     except ValueError as erro:
         st.session_state.aviso_inicio = str(erro)
-    except sqlite3.Error:
+    except (sqlite3.Error, RuntimeError):
         st.session_state.aviso_inicio = "Falha ao iniciar. Confira o cadastro e tente novamente."
 
 
@@ -55,7 +56,7 @@ def cronometro():
     if aviso := st.session_state.pop("aviso_inicio", None):
         st.warning(aviso)
     if atual is None:
-        opcoes = sessoes.opcoes()
+        opcoes = sessoes.opcoes(incluir_esquema=True)
         nomes = {i: nome for i, _, nome in opcoes}
         if not nomes:
             st.info("Cadastre uma matéria em Matérias para começar.")
@@ -93,8 +94,8 @@ def cronometro():
             if st.button(comando, key=chave, type="primary" if comando == acao else "secondary"):
                 escolhido = comando
     if escolhido:
-        sessoes.alterar(atual["id"], atual["versao"], escolhido)
-        conferir(escolhido, atual["id"], atual["versao"] + 1)
+        esperado = sessoes.alterar(atual["id"], atual["versao"], escolhido)
+        conferir(escolhido, atual["id"], atual["versao"] + 1, esperado=esperado)
         st.rerun()
 
 
@@ -126,6 +127,8 @@ def exibir_sessoes():
             st.caption("O cronômetro continua com o aplicativo fechado. Pause antes de sair.")
             try:
                 cronometro()
+            except sqlite3.IntegrityError:
+                st.error("Gravação revertida. A sessão anterior foi preservada. Revise o banco.")
             except ValueError as erro:
                 st.warning(str(erro))
         st.subheader("Sessões concluídas")

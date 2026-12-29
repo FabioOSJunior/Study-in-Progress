@@ -111,7 +111,7 @@ def exibir_materias():
     st.subheader("Matérias cadastradas")
 
     try:
-        materias, cadastros = listar_para_exclusao()
+        materias, cadastros = listar_para_exclusao(incluir_esquema=True)
     except (sqlite3.Error, OSError, RuntimeError):
         st.error("Não foi possível verificar os cadastros. Confira o banco e o backup.")
         return
@@ -128,6 +128,14 @@ def exibir_materias():
                 # EDIÇÃO
                 # ==========================================
 
+                # O callback recebe o token da tela exibida antes do rerun.
+                token = cadastros[id][2]
+                chave_token = f"edicao_{id}"
+                if st.session_state.get(chave_token) != token:
+                    st.session_state.pop(f"nome_{id}", None)
+                    st.session_state.pop(f"prioridade_{id}", None)
+                    st.session_state[chave_token] = token
+
                 with st.form(f"editar_{id}"):
 
                     novo_nome = st.text_input(
@@ -141,17 +149,25 @@ def exibir_materias():
                     nova_prioridade = st.selectbox(
                         "Prioridade",
                         prioridades,
-                        index=prioridades.index(prioridade),
+                        index=prioridades.index(prioridade) if prioridade in prioridades else None,
+                        placeholder="Selecione a prioridade",
                         key=f"prioridade_{id}"
                     )
 
                     salvar = st.form_submit_button(
-                        "Salvar alterações"
+                        "Salvar alterações",
+                        on_click=st.session_state.update,
+                        args=({"token_enviado": token},),
                     )
 
                     if salvar:
 
-                        if novo_nome.strip() == "":
+                        token_enviado = st.session_state.pop("token_enviado", None)
+                        if token_enviado != token:
+                            st.error("A matéria mudou. Confira os dados antes de editar.")
+                        elif nova_prioridade is None:
+                            st.warning("Selecione a prioridade antes de salvar.")
+                        elif novo_nome.strip() == "":
 
                             st.warning(
                                 "O nome não pode ficar vazio."
@@ -162,7 +178,8 @@ def exibir_materias():
                             sucesso = atualizar_materia(
                                 id,
                                 novo_nome.strip(),
-                                nova_prioridade
+                                nova_prioridade,
+                                token_esperado=token_enviado,
                             )
 
                             if sucesso:

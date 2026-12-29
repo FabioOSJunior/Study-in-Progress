@@ -1,15 +1,21 @@
 """Visão geral do Study in Progress, alimentada pelo SQLite."""
+import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from html import escape
 from unicodedata import normalize
 
 import streamlit as st
 
-from database.materias import listar_materias
-from modules.sessoes import exibir_indicadores
-from database.tarefas import listar_tarefas, atualizar_tarefa
-from guardian.operacoes import verificar_tarefa_atualizada
-from modules.calendario import exibir_calendario, exibir_agenda, formatar_dia
+from database.materias import cadastrar_materia, listar_materias, listar_para_exclusao
+from database import sessoes
+from database.conexao import conectar
+from modules.sessoes import exibir_indicadores, relogio, tempo
+from database.tarefas import atualizar_tarefa, cadastrar_tarefa, listar_tarefas
+from guardian.operacoes import (
+    verificar_materia_cadastrada, verificar_tarefa_atualizada, verificar_tarefa_cadastrada,
+)
+from modules.calendario import CHAVE_DIA, exibir_adicao, exibir_calendario, exibir_agenda, formatar_dia
 
 
 def texto_normalizado(valor):
@@ -223,6 +229,166 @@ def exibir_materias_resumo(materias, tarefas):
         st.html('<div class="sip-subject-grid">' + "".join(linhas) + '</div>')
 
 
+def _finalizar_cadastro(tipo, verificar, dados):
+    st.session_state.pop("sip_cadastro", None)
+    try:
+        confirmado = verificar(*dados)["status"] == "confirmado"
+    except (sqlite3.Error, OSError, RuntimeError):
+        confirmado = False
+    st.session_state["sip_task_notice"] = (
+        ("success", f"{tipo} cadastrada e verificada pelo Guardian!")
+        if confirmado else
+        ("warning", "O Guardian não confirmou o cadastro. Confira a lista antes de repetir.")
+    )
+    st.rerun()
+
+
+def _nova_materia():
+    with st.form("sip_nova_materia"):
+        campo, nivel = st.columns([2, 1])
+        nome = campo.text_input("Nome da matéria").strip()
+        prioridade = nivel.selectbox("Prioridade", ["Alta", "Média", "Baixa"])
+        if not st.form_submit_button("Cadastrar matéria", type="primary"):
+            return
+    if not nome:
+        st.warning("Digite o nome da matéria.")
+        return
+    dados = (nome, prioridade)
+    if not cadastrar_materia(*dados):
+        st.warning("Já existe uma matéria com esse nome.")
+        return
+    _finalizar_cadastro("Matéria", verificar_materia_cadastrada, dados)
+
+
+def _nova_tarefa(opcoes):
+    if not opcoes:
+        st.info("Cadastre uma matéria em + Nova matéria antes de criar uma tarefa.")
+        return
+    with st.form("sip_nova_tarefa"):
+        campo, data = st.columns([2, 1])
+        materia_id = campo.selectbox("Matéria", list(opcoes),
+                                     format_func=lambda i: opcoes[i][0])
+        prazo = data.date_input("Prazo (opcional)", value=None)
+        titulo = st.text_input("Título da tarefa").strip()
+        descricao = st.text_area("Descrição (opcional)", height=80).strip()
+        if not st.form_submit_button("Cadastrar tarefa", type="primary"):
+            return
+    if not titulo:
+        st.warning("O título não pode ficar vazio.")
+        return
+    dados = (materia_id, titulo, descricao, prazo.isoformat() if prazo else None)
+    if not cadastrar_tarefa(*dados, token_esperado=opcoes[materia_id][1]):
+        st.session_state.pop("sip_cadastro", None)
+        st.session_state["sip_task_notice"] = (
+            "warning", "A matéria mudou. Abra + Nova tarefa e selecione novamente."
+        )
+        st.rerun()
+    _finalizar_cadastro("Tarefa", verificar_tarefa_cadastrada, dados)
+
+
+def _abrir_tarefa(tem_materias):
+    # Congele as opções exibidas: um ID pode ser reutilizado entre reruns.
+    opcoes = {}
+    if tem_materias:
+        try:
+            linhas, ids = listar_para_exclusao(incluir_esquema=True)
+        except (sqlite3.Error, OSError, RuntimeError):
+            st.session_state["sip_task_notice"] = ("error", "Não foi possível validar as matérias.")
+            return
+        opcoes = {i: (nome, ids[i][2]) for i, nome, _ in linhas}
+    st.session_state["sip_cadastro"] = opcoes
+
+
+def _ir_para_sessoes():
+    st.session_state["sip_navigation"] = "Sessões"
+
+
+def _acesso_estudo(atalho):
+    try:
+        atual = sessoes.aberta()
+        if atual is None:
+            atalho.button("+ Iniciar estudo", on_click=_ir_para_sessoes, use_container_width=True)
+            return
+        with closing(conectar()) as db:
+            if sessoes.invalida(atual) or not sessoes.trechos_coerentes(db, atual):
+                raise ValueError
+    except (sqlite3.Error, ValueError, RuntimeError):
+        st.warning("Não foi possível validar a sessão de estudo. Confira em Sessões.")
+        atalho.button("Abrir Sessões", on_click=_ir_para_sessoes, use_container_width=True)
+        return
+
+    with st.container(border=True):
+        materia, estado, acao = st.columns([2, 1.5, 1.5], vertical_alignment="center")
+        materia.caption("Sessão de estudo")
+        materia.text(atual["nome"])
+        with estado:
+            if atual["retomada"] is None:
+                st.metric("Pausada", tempo(atual["duracao"]))
+            else:
+                relogio(atual, rotulo="Em andamento")
+        acao.button("Continuar estudo", on_click=_ir_para_sessoes,
+                    type="primary", use_container_width=True)
+
+
+def _atalhos(materias):
+    col1, col2, col3, estudo = st.columns([1, 1, 1.2, 1.2], gap="small")
+
+    with col1:
+        st.button(
+            "+ Nova matéria",
+            key="btn_nova_materia",
+            on_click=st.session_state.update,
+            kwargs={"sip_cadastro": "materia"},
+            use_container_width=True,
+        )
+
+    with col2:
+        st.button(
+            "+ Nova tarefa",
+            key="btn_nova_tarefa",
+            on_click=_abrir_tarefa,
+            args=(bool(materias),),
+            use_container_width=True,
+        )
+
+    col3.button(
+        "+ Planejar estudo",
+        key="btn_planejar_estudo",
+        on_click=st.session_state.update,
+        kwargs={"sip_cadastro": "planejamento"},
+        use_container_width=True,
+    )
+
+    resumo = st.container()
+    if "sip_cadastro" in st.session_state:
+        st.button(
+            "Cancelar",
+            key="btn_cancelar_cadastro",
+            on_click=st.session_state.pop,
+            args=("sip_cadastro", None),
+        )
+
+    try:
+        cadastro = st.session_state.get("sip_cadastro")
+        if cadastro != "planejamento":
+            st.session_state.pop("sip_add_draft", None)
+            if st.session_state.get("sip_quick_subject_context") == "add":
+                st.session_state.pop("sip_quick_subject_context")
+
+        if cadastro == "materia":
+            _nova_materia()
+        elif cadastro == "planejamento":
+            exibir_adicao(st.session_state.get(CHAVE_DIA, date.today()), materias)
+        elif cadastro is not None:
+            _nova_tarefa(cadastro)
+
+    except (sqlite3.Error, OSError, RuntimeError):
+        st.error(
+            "Não foi possível concluir o cadastro. "
+            "Confira o banco e o backup."
+        )
+    return estudo, resumo
+
 def exibir_dashboard():
     exibir_aviso_tarefa()
     hoje = date.today()
@@ -238,6 +404,7 @@ def exibir_dashboard():
           <time>{formatar_dia(hoje)} · {hoje.year}</time>
         </header>
         """)
+    estudo, resumo = _atalhos(materias)
     html_cards = "".join([
         card("Matérias", len(materias), "matérias cadastradas", "purple", "▤"),
         card("Tarefas abertas", abertas, f"{pendentes} pendentes · {andamento} em andamento",
@@ -260,3 +427,6 @@ def exibir_dashboard():
     exibir_tarefas_dashboard(tarefas, hoje)
     exibir_materias_resumo(materias, tarefas)
     exibir_indicadores()
+    # Os indicadores já prepararam as tabelas de sessões neste ciclo.
+    with resumo:
+        _acesso_estudo(estudo)
