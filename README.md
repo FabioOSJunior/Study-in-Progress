@@ -171,21 +171,6 @@ Para executar o Guardian:
 python -m guardian
 ```
 
-## 🔐 Persistência e integridade
-
-Os dados são armazenados em um banco SQLite local.
-
-A aplicação implementa validações de integridade, proteção de identidade de registros, verificações transacionais e conferência de sessões de estudo.
-
-**Importante:** a V1.0 é destinada à execução local. Uma futura versão online precisará de armazenamento persistente adequado e isolamento dos dados entre usuários.
-
-## 🗺️ Próximos passos
-
-- Automatizar a inicialização do banco de dados.
-- Refinar a experiência de instalação.
-- Adicionar capturas de tela e demonstrações.
-- Preparar uma versão beta acessível pelo navegador.
-- Avaliar autenticação e persistência de dados na nuvem.
 
 ## 👨‍💻 Desenvolvedor
 
